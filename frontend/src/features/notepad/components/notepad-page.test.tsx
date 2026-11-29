@@ -7,7 +7,7 @@ import { NotepadPage } from "./notepad-page";
 
 const mockGetNote = jest.fn();
 const mockReplace = jest.fn();
-const mockRouter = { isReady: true, query: {} as Record<string, string>, replace: (...args: unknown[]) => mockReplace(...args) };
+const mockRouter = { query: {} as Record<string, string>, replace: (...args: unknown[]) => mockReplace(...args) };
 
 jest.mock("@/lib/api-client", () => ({
   ApiError: class ApiError extends Error {},
@@ -45,7 +45,7 @@ describe("NotepadPage links", () => {
     expect(await screen.findByTestId("note-modal")).toHaveTextContent("Editing Report ideas");
     expect(mockGetNote).toHaveBeenCalledWith("n1");
     // The link is consumed so closing the note does not reopen it.
-    expect(mockReplace).toHaveBeenCalledWith("/notepad", undefined, { shallow: true });
+    expect(mockReplace).toHaveBeenCalledWith("/notepad");
   });
 
   it("starts a new note for ?new=1", async () => {

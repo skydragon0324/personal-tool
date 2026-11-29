@@ -136,7 +136,6 @@ function StageImage({ image }: { image: GalleryImage }) {
 
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element -- uploaded files, shown at their own size */}
       <img
         ref={ref}
         src={image.src}

@@ -16,7 +16,7 @@ export function useOpenSearchResult() {
         openTask(result.board_id, result.id);
         return;
       }
-      void router.push(resultHref(result));
+      router.push(resultHref(result));
     },
     [openTask, router],
   );

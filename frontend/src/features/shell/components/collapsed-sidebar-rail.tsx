@@ -1,5 +1,5 @@
 import { ActionIcon, Menu, Popover, Tooltip } from "@mantine/core";
-import Link from "next/link";
+import Link from "@/components/link";
 import { forwardRef, useState, type ReactNode } from "react";
 
 import { AccountSettingsModal } from "@/features/auth/components/account-settings-modal";

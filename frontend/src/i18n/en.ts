@@ -27,6 +27,10 @@ export const en = {
     requestFailedStatus: "Request failed ({status})",
     versionConflictTitle: "Version conflict",
     versionConflict: "This item changed elsewhere. Refreshing — please try again.",
+    pageError: "Something went wrong on this page.",
+    reloadPage: "Reload the page",
+    pageNotFound: "This page could not be found.",
+    goHome: "Go to Home",
   },
   auth: {
     welcomeBack: "Welcome back",

@@ -1,5 +1,5 @@
 import { Anchor, Button, PasswordInput, Stack, Text, TextInput } from "@mantine/core";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useState } from "react";
 
 import { useAuth } from "@/features/auth/components/auth-provider";

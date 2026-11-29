@@ -1,8 +1,50 @@
 # Task Management
 
-Personal workspace for managing tasks across separate boards such as Personal, Work, and Friends.
+A workspace for managing tasks on separate boards, such as Personal, Work and Friends. Boards can be shared with other people.
 
-**Stack:** FastAPI · Next.js 12 (Pages Router, runs on Node 12.16+) · PostgreSQL · SQLAlchemy · TanStack Query · `@dnd-kit/react`
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [User manual](USER_MANUAL.md) | How to use the app |
+| [API reference](docs/API_REFERENCE.md) and [OpenAPI schema](docs/openapi.json) | Every API endpoint, sign-in, errors and examples |
+| [Deploying on RHEL 8](docs/RHEL8_DEPLOYMENT.md) | Installing, updating, backing up and rolling back |
+| [System requirements](docs/SYSTEM_REQUIREMENTS.md) | Browsers, development computers and servers |
+| [Migration plan and results](docs/MIGRATION_PLAN.md) | The move from Next.js to Vite, the Node.js decision and the test results |
+| [Upgrade recommendations](docs/UPGRADE_RECOMMENDATIONS.md) | Known security issues and next steps |
+| [TypeScript and JavaScript](docs/TYPESCRIPT_VS_JAVASCRIPT.md) | Why the frontend uses TypeScript |
+
+## Architecture
+
+```text
+Browser --> React app (static files) --> FastAPI (/api/v1) --> PostgreSQL
+                                             `--> uploaded files
+```
+
+| Folder | What it contains |
+|---|---|
+| `frontend/` | React 18 and TypeScript, built with Vite. It also uses React Router, Mantine, TanStack Query, Tiptap and dnd-kit. |
+| `backend/` | Python, FastAPI, SQLAlchemy and Alembic |
+| `deploy/` | NGINX and systemd files for production |
+| `docs/` | Documentation |
+
+In production, NGINX sends the built frontend to the browser and passes `/api` requests to FastAPI. **Node.js only builds the frontend. It is not a production service.**
+
+In the frontend, [routes.tsx](frontend/src/app/routes.tsx) lists the pages, and [main.tsx](frontend/src/main.tsx) starts the app.
+
+## Versions
+
+| Tool | Version |
+|---|---|
+| Node.js | **Exactly 20.9.0** (see the warning below) |
+| npm | 10.1.0 or later |
+| Python | 3.11. Tested on 3.11.9. **Red Hat ended support for 3.11 on RHEL 8 in May 2026** (see [Supported versions](docs/RHEL8_DEPLOYMENT.md#2-supported-versions)). |
+| PostgreSQL | Tested on 17.11. Docker Compose uses 16, which is also recommended on RHEL 8, but was not tested during the migration. |
+| Browsers | See [System requirements](docs/SYSTEM_REQUIREMENTS.md#browsers) |
+
+> **Security warning:** Node.js 20 reached end of life on 2026-04-30, and 20.9.0 gets no security fixes. It is used because this project requires exactly that version. Use it only for development on your own computer and on isolated build machines without production secrets. Keep its development server on `localhost`. [Read the risks and alternatives](docs/MIGRATION_PLAN.md#2-nodejs-version-exactly-2090).
+
+The install stops if Node.js, npm or a package does not meet its version requirement. **Do not turn this check off** (`engine-strict` in `frontend/.npmrc`). Some packages are kept on older versions that accept 20.9.0, so do not update them all at once.
 
 ## Quick start
 
@@ -28,165 +70,70 @@ docker compose up -d
 ```bash
 cd backend
 python -m venv .venv
-.venv\Scripts\activate          # Windows
+.venv\Scripts\activate          # Windows (macOS and Linux: source .venv/bin/activate)
 pip install -r requirements.txt
-copy .env.example .env          # then set DATABASE_URL, TEST_DATABASE_URL, CORS_ORIGINS
+copy .env.example .env          # Windows (macOS and Linux: cp .env.example .env)
+```
+
+In `backend/.env`, set `DATABASE_URL` and `CORS_ORIGINS`. If `DATABASE_URL` appears twice, check which one you need, because **the last one is used**. Then run:
+
+```bash
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
-API docs: http://localhost:8000/docs  
-Health: http://localhost:8000/api/v1/health
+- API documentation: http://localhost:8000/docs (Swagger UI) or http://localhost:8000/redoc
+- Check that the API is running: http://localhost:8000/api/v1/health
 
-Default seeded board id: `a0000000-0000-4000-8000-000000000001` (named **Personal** after migrations). Open the app at `/` to restore the last board, or go to `/boards/{id}`.
+The first account created takes over the built-in starter account and its boards.
 
 ### 3. Frontend
 
+With [nvm-windows](https://github.com/coreybutler/nvm-windows), run `nvm install 20.9.0` and `nvm use 20.9.0`. With nvm on macOS or Linux, run `nvm install` in `frontend/`, which reads `.nvmrc`.
+
 ```bash
 cd frontend
-copy .env.example .env.local
-npm install
+node --version                  # must be v20.9.0
+copy .env.example .env.local    # Windows (macOS and Linux: cp .env.example .env.local)
+npm ci
 npm run dev
 ```
 
-App: http://localhost:3000
+Open http://localhost:3000. On Windows, use a path that starts with `D:\` rather than `d:\`.
+
+The development server only accepts connections from your own computer and always uses port 3000, which must be listed in `CORS_ORIGINS`. If another program is using that port, stop that program first.
 
 ### Changing the server address
 
-No code changes are needed; set these and restart:
-
 | File | Setting | What it is |
 |------|---------|------------|
-| `backend/.env` | `PUBLIC_BASE_URL` | Address browsers use to reach the API (image and file links are built from it, including images already in tasks). |
-| `backend/.env` | `CORS_ORIGINS` | Comma-separated addresses the frontend is served from. |
-| `frontend/.env.local` | `NEXT_PUBLIC_API_URL` | Same address as `PUBLIC_BASE_URL`. Built into the app: run `npm run build` again after changing it. Unset, the app uses port 8000 on the host it was loaded from. |
+| `backend/.env` | `PUBLIC_BASE_URL` | The address browsers use for the API. Links to images and files use it, including images already in tasks. |
+| `backend/.env` | `CORS_ORIGINS` | The addresses of the web app, separated by commas |
+| `frontend/.env.local` | `VITE_API_URL` | The same address as `PUBLIC_BASE_URL`. **It is public, so never put a secret here.** |
 
-The backend always reads `backend/.env`, whichever folder it is started from; real environment variables override it.
+Restart the backend after changing its settings. After changing `VITE_API_URL`, build the frontend again, or restart the development server. If it is not set, the app uses port 8000 on the host it was loaded from. An invalid address stops the build.
 
-**Node 12.16 notes**
+The backend always reads `backend/.env`, whichever folder it is started from. Environment variables take priority over this file.
 
-- Always use the npm scripts (`npm run dev`, `build`, `start`, `lint`, `test`). They pass `--experimental-modules`, which Next.js 12 needs on Node < 12.17. Running `npx next ...` directly fails on 12.16.
-- Some dev dependencies are pinned to the newest versions that support Node 12.16. Don't upgrade them without checking their `engines.node`: `eslint` 7.32.0, `eslint-config-next` 12.0.4, `browserslist` 4.28.1, `core-js-compat` 3.49.0, `node-releases` 2.0.44, `sucrase` 3.34.0.
-- `next` (declares >=12.22), `typescript` 5.0.4 (declares >=12.20) and `type-fest` (types only, from Mantine) declare newer Node versions but are tested to work on 12.16.
+## Frontend commands
 
-## API (`/api/v1`)
+Run these in `frontend/`:
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/boards` | List boards |
-| `POST` | `/boards` | Create a board with default statuses and Uncategorized |
-| `GET` | `/boards/{board_id}` | Board metadata and task counts |
-| `PATCH` | `/boards/{board_id}` | Update board name, color, icon, timezone |
-| `PATCH` | `/boards/{board_id}/reorder` | Reorder active boards |
-| `POST` | `/boards/{board_id}/archive` | Archive a board (keeps its data) |
-| `POST` | `/boards/{board_id}/restore` | Restore an archived board |
-| `GET` | `/boards/{board_id}/view?date=` | Board columns + tasks for a day |
-| `POST` | `/tasks` | Create task |
-| `PATCH` | `/tasks/{id}` | Update task fields |
-| `PATCH` | `/tasks/{id}/move` | Transactional reorder / column move |
-| `DELETE` | `/tasks/{id}` | Delete task |
-| `POST` | `/columns/{id}/restore` | Restore an archived status |
-| `GET` | `/boards/{board_id}/members` | Board owner, members and (owner only) pending invitations |
-| `POST` | `/boards/{board_id}/members` | Owner shares the board by email (unknown emails join on sign-up) |
-| `DELETE` | `/boards/{board_id}/members/{user_id}` | Owner removes a member, or a member leaves |
-| `DELETE` | `/boards/{board_id}/invitations/{id}` | Owner cancels a pending invitation |
-| `GET` | `/plans` | List plans with progress counts |
-| `POST` | `/plans` | Create a plan |
-| `GET` / `PATCH` / `DELETE` | `/plans/{plan_id}` | Plan with its days and items / rename / delete |
-| `POST` | `/plans/{plan_id}/days` | Add a day to a plan (one per date) |
-| `PATCH` / `DELETE` | `/plan-days/{day_id}` | Change a day's date or label / delete it |
-| `POST` | `/plan-days/{day_id}/items` | Add a checkbox item |
-| `PATCH` / `DELETE` | `/plan-items/{item_id}` | Rename, check or uncheck / delete an item |
-| `GET` | `/calendar/tasks?start_date=&end_date=` | Tasks due in a date range across accessible boards (see below) |
-| `GET` | `/search?q=` | Search tasks, boards, notes and plans (see below) |
-| `GET` | `/notifications` | Generate due notifications and return the feed |
-| `GET` / `PATCH` | `/notifications/preferences` | Digest, schedule, reminder and quiet-hour settings |
+| Command | What it does |
+|---|---|
+| `npm ci` | Installs the exact package versions in the lockfile |
+| `npm run dev` | Starts the development server |
+| `npm run typecheck` | Checks the types |
+| `npm run lint` | Checks the code. Warnings also count as failures. |
+| `npm test` | Runs the tests |
+| `npm run build` | Checks the types and builds the app in `dist/` |
+| `npm run preview` | Opens the built app on your computer. **Do not use this in production.** |
 
-Shared boards: members can create, edit, move, delete and assign tasks and create categories. Statuses, board settings and membership are owner-only (`403` for members).
-| `GET` | `/health` | Health check |
-
-Move body:
-
-```json
-{
-  "target_column_id": "uuid",
-  "target_position": 2,
-  "expected_version": 4
-}
-```
-
-Returns `409` when `expected_version` is stale.
-
-### Calendar: `GET /calendar/tasks`
-
-Top-level tasks whose `due_date` is within the range (both ends inclusive), on active boards you own or are a member of. Archived boards, archived statuses and sub-tasks are left out. The date filter runs in PostgreSQL.
-
-| Query parameter | Required | Notes |
-|-----------------|----------|-------|
-| `start_date` | yes | `YYYY-MM-DD`, first day shown |
-| `end_date` | yes | `YYYY-MM-DD`, last day shown. At most 62 days after `start_date` counted inclusively (`422 date_range_too_long`); before `start_date` is `422 end_before_start` |
-| `board_id` | no | Only this board; `404` if you can't access it |
-| `limit` | no | Default 500, 1–1000 |
-
-```json
-{
-  "start_date": "2026-07-27",
-  "end_date": "2026-09-06",
-  "items": [
-    {
-      "id": "uuid", "title": "Write report", "start_date": "2026-08-18", "due_date": "2026-08-20",
-      "is_done": false, "priority": "high",
-      "board_id": "uuid", "board_name": "Work", "board_color": "blue",
-      "status_id": "uuid", "status_name": "Todo"
-    }
-  ],
-  "truncated": false,
-  "limit": 500
-}
-```
-
-`truncated` is `true` when the range holds more than `limit` tasks; the soonest are returned (by due date, then priority and title). The calendar reschedules through `PATCH /tasks/{id}`.
-
-### Search: `GET /search`
-
-Case-insensitive substring search (`ILIKE`, with `%` and `_` in the query matched literally), run in the database.
-
-| Query parameter | Notes |
-|-----------------|-------|
-| `q` | Text to find. Empty or blank returns `{"query": "", "groups": []}`. Max 200 characters (the first 100 are used). |
-| `type` | Optional: `task`, `board`, `note` or `plan` |
-| `limit` | Results per type, default 5, 1–20 |
-
-What is searched, and who can see it:
-
-- **Tasks:** title, description text and the plain text of the rich-text content. Top-level tasks on active boards and statuses you own or share.
-- **Boards:** name. Active boards you own or share.
-- **Notes:** title and body. Your own notes only.
-- **Plans:** name and description. Your own plans only.
-
-```json
-{
-  "query": "report",
-  "groups": [
-    {
-      "type": "task",
-      "has_more": false,
-      "items": [
-        {
-          "type": "task", "id": "uuid", "label": "Write report",
-          "secondary": "…a short snippet around the match (at most 120 characters)…",
-          "board_id": "uuid", "board_name": "Work", "board_color": "blue",
-          "due_date": "2026-08-20", "is_done": false
-        }
-      ]
-    }
-  ]
-}
-```
-
-Every result has the same shape. Only `type`, `id` and `label` are always set: `board_*`, `due_date` and `is_done` are for tasks (`board_*` also for boards), and `secondary` is a snippet or description. Full rich-text documents are never returned. Groups with no matches are omitted, and `has_more` says more matches exist than `limit`.
+There is no `npm start`, because NGINX serves the built app in production. See [Deploying on RHEL 8](docs/RHEL8_DEPLOYMENT.md).
 
 ## Tests
+
+### Backend
 
 Backend tests **must** use a dedicated database. They never fall back to `DATABASE_URL`.
 
@@ -212,12 +159,33 @@ pytest app/tests -v
 
 If `TEST_DATABASE_URL` is missing or identical to `DATABASE_URL`, pytest stops immediately with an error. Test commits are rolled back so they cannot leak into other tests or the development database. Existing development data is never deleted automatically.
 
-Frontend:
+Do not use your normal `DATABASE_URL` as `TEST_DATABASE_URL`. If `DATABASE_URL` appears twice in `backend/.env`, check which database each line uses before changing anything. The tests also save uploaded files, so set `UPLOAD_DIR` to a temporary folder when you run them.
+
+**Known failure:** `test_every_api_error_message_has_a_code` failed before the migration and still does. See [Upgrade recommendations](docs/UPGRADE_RECOMMENDATIONS.md#4-testing).
+
+### Frontend
 
 ```bash
 cd frontend
-npm test
 npm run lint
-npx tsc --noEmit
+npm test
 npm run build
 ```
+
+## API changes
+
+After changing the API, update its documentation. A backend test fails if you do not:
+
+```bash
+cd backend
+python scripts/generate_api_docs.py
+```
+
+## Moving from the Next.js version
+
+- **Rename `NEXT_PUBLIC_API_URL` to `VITE_API_URL`** in `frontend/.env.local` and your build settings. The development server and build stop with an explanation if only the old name is set.
+- Use Node.js 20.9.0 instead of 12, and run `npm ci`.
+- Use `npm run preview` instead of `npm start` to check a build on your computer. In production, use NGINX instead of the Next.js service.
+- The development server no longer accepts connections from other computers.
+- `.next`, `.next-dev`, `.swc`, `next-env.d.ts` and `tsconfig.tsbuildinfo` in `frontend/` are no longer used. Git ignores them, and you can delete them.
+- The database and existing API behaviour have not changed. See the [results](docs/MIGRATION_PLAN.md#8-results) and [rollback steps](docs/RHEL8_DEPLOYMENT.md#21-rollback).

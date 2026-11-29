@@ -1,6 +1,6 @@
 import { Badge, Checkbox, Progress, Tooltip } from "@mantine/core";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { dateLocale, t } from "@/i18n";
 import { DashboardGrid, DashboardPanel, PanelEmpty } from "@/features/shell/components/dashboard-panel";

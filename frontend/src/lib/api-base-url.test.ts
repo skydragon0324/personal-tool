@@ -3,7 +3,7 @@ import { apiBaseUrl } from "./api-client";
 describe("API base URL", () => {
   const page = { protocol: "https:", hostname: "tasks.example.com" };
 
-  it("uses NEXT_PUBLIC_API_URL when it is set", () => {
+  it("uses VITE_API_URL when it is set", () => {
     expect(apiBaseUrl("https://api.example.com/", page)).toBe("https://api.example.com");
     expect(apiBaseUrl("  http://10.0.0.5:8000  ", page)).toBe("http://10.0.0.5:8000");
   });

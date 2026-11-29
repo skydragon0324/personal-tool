@@ -7,7 +7,7 @@ describe("auth routes", () => {
   it("does not render the workspace sidebar on login or register", () => {
     const login = readFileSync(join(SRC, "pages/login.tsx"), "utf8");
     const register = readFileSync(join(SRC, "pages/register.tsx"), "utf8");
-    const rootLayout = readFileSync(join(SRC, "pages/_app.tsx"), "utf8");
+    const rootLayout = readFileSync(join(SRC, "app/app.tsx"), "utf8");
     expect(login).toContain("LoginForm");
     expect(login).toContain("GuestOnly");
     expect(login).not.toContain("LifeManagementShell");

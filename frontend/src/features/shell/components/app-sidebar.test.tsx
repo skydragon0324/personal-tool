@@ -4,7 +4,7 @@ import { createElement, forwardRef, type ReactNode } from "react";
 
 import { AppSidebar } from "./app-sidebar";
 
-jest.mock("next/link", () => ({
+jest.mock("@/components/link", () => ({
   __esModule: true,
   default: forwardRef<HTMLAnchorElement, { href: string; children: ReactNode }>(function MockLink({ href, children, ...props }, ref) {
     return createElement("a", { href, ref, ...props }, children);
@@ -68,6 +68,13 @@ function clickNavigates(link: HTMLElement): boolean {
   return !prevented;
 }
 
+/** The board's link. dnd-kit gives draggable links `role="button"`, so it cannot be found as a "link". */
+function boardLink(): HTMLAnchorElement {
+  const link = screen.getByText("Personal").closest("a");
+  if (!link) throw new Error("The board name is not inside a link");
+  return link;
+}
+
 describe("sidebar board hierarchy", () => {
   it("shows the main pages, folders and boards", async () => {
     render(createElement(MantineProvider, { env: "test" }, createElement(AppSidebar)));
@@ -86,13 +93,13 @@ describe("sidebar board hierarchy", () => {
     expect(screen.getByRole("button", { name: "New board in Work" })).toBeInTheDocument();
     expect(boards.className).toContain("ml-3");
     expect(boards.className).toContain("border-l");
-    expect(screen.getByRole("link", { name: /Personal/ }).className).toContain("text-xs");
+    expect(boardLink().className).toContain("text-xs");
   });
 
   it("keeps board links navigating on click with drag and drop enabled", async () => {
     render(createElement(MantineProvider, { env: "test" }, createElement(AppSidebar)));
     await screen.findByLabelText("Your boards");
-    const link = screen.getByRole("link", { name: /Personal/ });
+    const link = boardLink();
     expect(link).toHaveAttribute("href", "/boards/board-1");
     expect(clickNavigates(link)).toBe(true);
   });

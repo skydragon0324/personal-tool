@@ -1,5 +1,5 @@
 import { Children, isValidElement, type ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 export function DashboardPanel({
   title,

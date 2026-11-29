@@ -31,6 +31,10 @@ export const ru: Messages = {
     requestFailedStatus: "Ошибка запроса ({status})",
     versionConflictTitle: "Конфликт версий",
     versionConflict: "Этот элемент был изменён в другом месте. Обновляем — попробуйте ещё раз.",
+    pageError: "На этой странице произошла ошибка.",
+    reloadPage: "Перезагрузить страницу",
+    pageNotFound: "Страница не найдена.",
+    goHome: "На главную",
   },
   auth: {
     welcomeBack: "С возвращением",

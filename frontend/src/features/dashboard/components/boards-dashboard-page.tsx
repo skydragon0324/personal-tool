@@ -1,5 +1,5 @@
 import { Button, Loader, Progress, Text } from "@mantine/core";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useEffect } from "react";
 
 import { BoardGlyph, boardColorClass } from "@/features/board/utils/board-icons";

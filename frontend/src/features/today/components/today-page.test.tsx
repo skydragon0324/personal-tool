@@ -15,7 +15,7 @@ const todayQuery = {
 const occurrenceMutate = jest.fn();
 const loadNote = jest.fn();
 
-jest.mock("next/link", () => ({
+jest.mock("@/components/link", () => ({
   __esModule: true,
   default: ({ href, children }: { href: string; children: ReactNode }) =>
     createElement("a", { href }, children),

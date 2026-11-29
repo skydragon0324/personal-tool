@@ -20,7 +20,7 @@ export function useOpenTask() {
         dispatchOpenTask({ boardId, taskId });
         return;
       }
-      void router.push(taskHref(boardId, taskId));
+      router.push(taskHref(boardId, taskId));
     },
     [pathname, router],
   );

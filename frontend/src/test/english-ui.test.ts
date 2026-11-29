@@ -137,8 +137,8 @@ describe("English UI copy", () => {
     expect(todayNotes).toContain("line-clamp-2");
     const todayRoute = readUi(join(SRC_ROOT, "pages/today.tsx"));
     expect(todayRoute).toContain("TodayPage");
-    const nextConfig = readUi(join(SRC_ROOT, "../next.config.js"));
-    expect(nextConfig).not.toContain('source: "/inbox"');
+    const routes = readUi(join(SRC_ROOT, "app/routes.tsx"));
+    expect(routes).toContain("inbox: () => import(");
     const schedule = readUi(
       join(SRC_ROOT, "features/schedule/components/schedule-page.tsx"),
     );

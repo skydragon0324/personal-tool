@@ -10,7 +10,7 @@ import { MantineProvider } from "@mantine/core";
 const login = jest.fn();
 const register = jest.fn();
 
-jest.mock("next/link", () => ({
+jest.mock("@/components/link", () => ({
   __esModule: true,
   default: ({ href, children }: { href: string; children: ReactNode }) =>
     createElement("a", { href }, children),

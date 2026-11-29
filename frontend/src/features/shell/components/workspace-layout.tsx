@@ -1,5 +1,5 @@
 import { useRouter } from "@/lib/navigation";
-import { useEffect, type ReactElement } from "react";
+import { useEffect } from "react";
 
 import { useAuth } from "@/features/auth/components/auth-provider";
 import { WorkspaceLoadingScreen } from "@/features/auth/components/workspace-loading-screen";
@@ -20,9 +20,4 @@ export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   }
   if (isLoading || !user) return <WorkspaceLoadingScreen />;
   return <LifeManagementShell>{children}</LifeManagementShell>;
-}
-
-/** `getLayout` for pages inside the signed-in workspace. */
-export function getWorkspaceLayout(page: ReactElement) {
-  return <WorkspaceLayout>{page}</WorkspaceLayout>;
 }

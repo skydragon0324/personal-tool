@@ -1,5 +1,5 @@
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { PriorityBadge } from "@/features/tasks/components/priority-badge";
 import { formatDisplayDate } from "@/lib/dates";

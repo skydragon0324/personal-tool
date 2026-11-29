@@ -1,6 +1,11 @@
 /*
- * Tailwind's preflight reset, loaded before Mantine's styles (see _app.tsx).
+ * Tailwind's preflight reset, loaded before Mantine's styles (see main.tsx).
  * Tailwind 3.3 (the newest that runs on Node 12) resets `[type='button']` with the same specificity
  * as Mantine's component classes, so if it loaded later it would wipe out Button backgrounds.
  */
 @tailwind base;
+
+/* Tailwind 3.4 removes the highlight shown when something is tapped on a phone. Keep it. */
+html {
+  -webkit-tap-highlight-color: revert;
+}

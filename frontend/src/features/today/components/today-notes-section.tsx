@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { PriorityBadge } from "@/features/tasks/components/priority-badge";
 import { DashboardPanel, PanelEmpty } from "@/features/shell/components/dashboard-panel";

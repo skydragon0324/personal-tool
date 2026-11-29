@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Loader, Menu, Progress, Text } from "@mantine/core";
-import Link from "next/link";
+import Link from "@/components/link";
 import { useRouter } from "@/lib/navigation";
 import { useEffect, useState } from "react";
 

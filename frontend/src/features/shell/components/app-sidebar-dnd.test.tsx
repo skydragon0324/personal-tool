@@ -41,7 +41,7 @@ jest.mock("@dnd-kit/react", () => ({
   },
 }));
 
-jest.mock("next/link", () => ({
+jest.mock("@/components/link", () => ({
   __esModule: true,
   default: forwardRef<HTMLAnchorElement, { href: string; children: ReactNode }>(function MockLink({ href, children, ...props }, ref) {
     return createElement("a", { href, ref, ...props }, children);

@@ -26,6 +26,10 @@ export const zh: Messages = {
     requestFailedStatus: "请求失败（{status}）",
     versionConflictTitle: "版本冲突",
     versionConflict: "此内容已在别处被修改。正在刷新，请重试。",
+    pageError: "此页面出现错误。",
+    reloadPage: "重新加载页面",
+    pageNotFound: "找不到此页面。",
+    goHome: "前往主页",
   },
   auth: {
     welcomeBack: "欢迎回来",

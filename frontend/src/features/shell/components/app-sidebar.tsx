@@ -1,7 +1,7 @@
 import { PointerActivationConstraints } from "@dnd-kit/dom";
 import { DragDropProvider, KeyboardSensor, PointerSensor, useDraggable, useDroppable } from "@dnd-kit/react";
 import { ActionIcon, Button, Group, Menu, Modal, ScrollArea, Text, TextInput } from "@mantine/core";
-import Link from "next/link";
+import Link from "@/components/link";
 import { usePathname } from "@/lib/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 

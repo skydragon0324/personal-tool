@@ -39,14 +39,14 @@ export function NotepadPage() {
   const [pendingDelete, setPendingDelete] = useState<Note | null>(null);
   const router = useRouter();
   const queryClient = useQueryClient();
-  const noteParam = typeof router.query.note === "string" ? router.query.note : null;
+  const noteParam = router.query.note ?? null;
   const newParam = router.query.new === "1";
 
   // Links such as search results open a note (`?note=<id>`); `?new=1` starts a new one.
   // The query is cleared afterwards so closing the note does not reopen it.
   useEffect(() => {
-    if (!router.isReady || (!noteParam && !newParam)) return;
-    void router.replace("/notepad", undefined, { shallow: true });
+    if (!noteParam && !newParam) return;
+    router.replace("/notepad");
     if (newParam) {
       setEditing(null);
       setEditorOpen(true);
@@ -61,7 +61,7 @@ export function NotepadPage() {
       })
       .catch((error: unknown) => notifyApiError(error, t("notes.couldNotLoad")));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per link, not when router changes identity
-  }, [router.isReady, noteParam, newParam]);
+  }, [noteParam, newParam]);
 
   useEffect(() => {
     document.title = "Notepad · Task Management";

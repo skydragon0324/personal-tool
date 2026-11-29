@@ -30,3 +30,7 @@ window.ResizeObserver = ResizeObserverStub;
 Element.prototype.scrollIntoView = function scrollIntoView() {
   return undefined;
 };
+
+// jsdom has no layout. ProseMirror (the text editor) asks where the selection is when it is clicked.
+Range.prototype.getClientRects = () => document.createElement("div").getClientRects();
+Range.prototype.getBoundingClientRect = () => document.createElement("div").getBoundingClientRect();
