@@ -150,6 +150,7 @@ export function AppSidebar() {
             onFolderDialog={setFolderDialog}
           />
         ) : null}
+        <NavLink href="/docs" icon="docs" label={t("shell.docs")} section="docs" current={section} onClick={close} />
         <NavLink href="/plans" icon="plans" label={t("shell.plans")} section="plans" current={section} onClick={close} />
         <NavLink href="/notepad" icon="notepad" label={t("shell.notepad")} section="notepad" current={section} onClick={close} />
         <NavLink href="/schedule" icon="schedule" label={t("shell.schedule")} section="schedule" current={section} onClick={close} />

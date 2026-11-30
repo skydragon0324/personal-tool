@@ -46,6 +46,9 @@ export const BoardViewIcon = (props: IconProps) => (
 export const TableViewIcon = (props: IconProps) => (
   <Icon {...props}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16M15 4v16" /></Icon>
 );
+export const PageViewIcon = (props: IconProps) => (
+  <Icon {...props}><path d="M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6" /></Icon>
+);
 export const TrendIcon = (props: IconProps) => <Icon {...props}><path d="m3 17 6-6 4 4 8-8M15 7h6v6" /></Icon>;
 export const CalendarIcon = (props: IconProps) => (
   <Icon {...props}><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M8 3v4M16 3v4M4 10h16" /></Icon>

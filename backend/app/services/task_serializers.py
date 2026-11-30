@@ -19,7 +19,10 @@ from app.services.content_utils import content_preview, count_checklist_items
 
 
 # An attachment link inside rich text, with whatever host it was saved under.
-_ATTACHMENT_URL = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*://[^/]+)?(/api/v1/tasks/[^/]+/attachments/[^/]+/download)$")
+_ATTACHMENT_URL = re.compile(
+    r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*://[^/]+)?"
+    r"(/api/v1/(?:tasks/[^/]+/attachments|doc-attachments)/[^/]+/download)$"
+)
 
 
 def with_current_attachment_urls(content: Any) -> Any:

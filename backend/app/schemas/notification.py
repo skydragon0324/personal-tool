@@ -7,7 +7,14 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 NotificationKind = Literal[
-    "daily_digest", "schedule_start", "task_reminder", "board_shared", "task_assigned", "task_overdue"
+    "daily_digest",
+    "schedule_start",
+    "task_reminder",
+    "board_shared",
+    "task_assigned",
+    "task_overdue",
+    "doc_shared",
+    "doc_mention",
 ]
 
 
@@ -24,6 +31,8 @@ class NotificationRead(BaseModel):
     board_id: uuid.UUID | None
     task_id: uuid.UUID | None
     schedule_entry_id: uuid.UUID | None
+    doc_id: uuid.UUID | None = None
+    doc_page_id: uuid.UUID | None = None
     fire_at: datetime
     read_at: datetime | None
     created_at: datetime

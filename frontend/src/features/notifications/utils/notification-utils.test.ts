@@ -79,6 +79,9 @@ describe("notificationHref", () => {
     expect(
       notificationHref(item("b", "2026-09-23T09:00:00Z", { kind: "board_shared", board_id: "b", task_id: null })),
     ).toBe("/boards/b");
+    const doc = { board_id: null, task_id: null, doc_id: "d" };
+    expect(notificationHref(item("c", "", { ...doc, kind: "doc_shared" }))).toBe("/docs/d");
+    expect(notificationHref(item("d", "", { ...doc, kind: "doc_mention", doc_page_id: "p" }))).toBe("/docs/d/pages/p");
   });
 });
 

@@ -30,7 +30,7 @@ class Notification(Base):
         UniqueConstraint("user_id", "dedupe_key", name="uq_notifications_user_dedupe"),
         CheckConstraint(
             "kind IN ('daily_digest', 'schedule_start', 'task_reminder', 'board_shared', "
-            "'task_assigned', 'task_overdue')",
+            "'task_assigned', 'task_overdue', 'doc_shared', 'doc_mention')",
             name="ck_notifications_kind",
         ),
         Index("ix_notifications_user_fire", "user_id", "fire_at"),
@@ -58,6 +58,12 @@ class Notification(Base):
         ForeignKey("schedule_entries.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
+    )
+    doc_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("docs.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    doc_page_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("doc_pages.id", ondelete="CASCADE"), nullable=True, index=True
     )
     dedupe_key: Mapped[str] = mapped_column(String(200), nullable=False)
     fire_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

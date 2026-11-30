@@ -14,13 +14,15 @@ from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.models import (
     Board,
     BoardColumn,
+    Doc,
+    DocPage,
     Notification,
     NotificationPreference,
     ScheduleEntry,
@@ -34,6 +36,7 @@ from app.schemas.notification import (
     NotificationPreferencesUpdate,
     NotificationRead,
 )
+from app.services.doc_access import accessible_doc_ids
 from app.services.ownership import task_focus, task_notice_recipient
 from app.services.schedule_occurrence_service import entry_occurs_on
 
@@ -43,6 +46,8 @@ TASK_REMINDER = "task_reminder"
 BOARD_SHARED = "board_shared"
 TASK_ASSIGNED = "task_assigned"
 TASK_OVERDUE = "task_overdue"
+DOC_SHARED = "doc_shared"
+DOC_MENTION = "doc_mention"
 # Notices about a task that the user acts on (remind later, complete, close).
 TASK_ALERT_KINDS = (TASK_REMINDER, TASK_OVERDUE)
 
@@ -347,10 +352,19 @@ def sync_notifications(db: Session, user: User, now: datetime | None = None) -> 
     db.commit()
 
 
+def _visible(user_id: uuid.UUID):
+    """Not dismissed, and not about a document the user can no longer open."""
+    return (
+        Notification.user_id == user_id,
+        Notification.dismissed_at.is_(None),
+        or_(Notification.doc_id.is_(None), Notification.doc_id.in_(accessible_doc_ids(user_id))),
+    )
+
+
 def get_feed(db: Session, user: User, now: datetime | None = None) -> NotificationFeed:
     now = now or datetime.now(UTC)
     sync_notifications(db, user, now)
-    visible = (Notification.user_id == user.id, Notification.dismissed_at.is_(None))
+    visible = _visible(user.id)
     items = db.scalars(
         select(Notification)
         .where(*visible)
@@ -371,8 +385,7 @@ def _get_notification(db: Session, user_id: uuid.UUID, notification_id: uuid.UUI
     item = db.scalar(
         select(Notification).where(
             Notification.id == notification_id,
-            Notification.user_id == user_id,
-            Notification.dismissed_at.is_(None),
+            *_visible(user_id),
         )
     )
     if item is None:
@@ -463,6 +476,37 @@ def notify_task_assigned(
         body_params={"name": assigner_name, "due": task.due_date.isoformat()},
         board_id=board_id,
         task_id=task.id,
+    )
+
+
+def notify_doc_shared(db: Session, user_id: uuid.UUID, doc: Doc, sharer_name: str) -> None:
+    _notify_event(
+        db,
+        user_id,
+        DOC_SHARED,
+        doc.id,
+        title=doc.title[:200],
+        body=f"{sharer_name} shared this document with you",
+        body_key="doc_shared",
+        body_params={"name": sharer_name},
+        doc_id=doc.id,
+    )
+
+
+def notify_doc_mention(
+    db: Session, user_id: uuid.UUID, doc: Doc, page: DocPage, author_name: str
+) -> None:
+    _notify_event(
+        db,
+        user_id,
+        DOC_MENTION,
+        page.id,
+        title=page.title[:200],
+        body=f"{author_name} mentioned you in a comment",
+        body_key="doc_mention",
+        body_params={"name": author_name},
+        doc_id=doc.id,
+        doc_page_id=page.id,
     )
 
 

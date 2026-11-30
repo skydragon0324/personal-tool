@@ -334,6 +334,46 @@ body {
   box-shadow: 0 0 0 2px var(--app-primary);
 }
 
+/* Document pages: tables scroll sideways on narrow screens instead of widening the page. */
+.doc-editor .ProseMirror .tableWrapper {
+  overflow-x: auto;
+}
+
+.doc-editor .ProseMirror table {
+  width: 100%;
+  min-width: 24rem;
+  margin: 0.75rem 0;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.doc-editor .ProseMirror th,
+.doc-editor .ProseMirror td {
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--app-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.doc-editor .ProseMirror th {
+  background: var(--app-surface-muted);
+  font-weight: 600;
+}
+
+.doc-editor .ProseMirror .selectedCell {
+  background: var(--app-primary-soft);
+}
+
+.doc-editor .ProseMirror img {
+  max-width: 100%;
+  height: auto;
+}
+
+.doc-editor-readonly .mantine-RichTextEditor-root {
+  border: 0;
+}
+
 /* Calendar: the change-date button on a task chip shows on hover or focus where the device can
    hover; on touch screens it stays visible so it can be tapped. */
 @media (hover: hover) {

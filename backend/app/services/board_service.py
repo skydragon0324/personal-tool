@@ -17,7 +17,17 @@ from app.core.constants import (
     UNCATEGORIZED_COLOR,
     UNCATEGORIZED_NAME,
 )
-from app.models import Board, BoardColumn, BoardMember, Category, Task, TaskAttachment, User
+from app.models import (
+    Board,
+    BoardColumn,
+    BoardMember,
+    Category,
+    Doc,
+    DocAttachment,
+    Task,
+    TaskAttachment,
+    User,
+)
 from app.schemas.board import (
     BoardColumnRead,
     BoardCreate,
@@ -595,6 +605,11 @@ def delete_board(db: Session, user_id: uuid.UUID, board_id: uuid.UUID) -> None:
             .where(BoardColumn.board_id == board.id)
         ).all()
     )
+    storage_keys += db.scalars(
+        select(DocAttachment.storage_key)
+        .join(Doc, Doc.id == DocAttachment.doc_id)
+        .where(Doc.board_id == board.id)
+    ).all()
     storage = get_storage()
     try:
         for key in storage_keys:

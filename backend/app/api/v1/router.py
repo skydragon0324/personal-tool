@@ -6,6 +6,7 @@ from app.api.v1 import (
     calendar,
     columns,
     dashboard,
+    docs,
     health,
     notes,
     notifications,
@@ -27,6 +28,7 @@ api_router.include_router(today.router)
 api_router.include_router(workspace.router)
 api_router.include_router(boards.router)
 api_router.include_router(columns.router)
+api_router.include_router(docs.router)
 api_router.include_router(notes.router)
 api_router.include_router(notifications.router)
 api_router.include_router(plans.router)

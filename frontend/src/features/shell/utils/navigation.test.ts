@@ -16,6 +16,8 @@ describe("application navigation", () => {
     expect(sectionFromPath("/reports")).toBe("reports");
     expect(sectionFromPath("/boards")).toBe("boards");
     expect(sectionFromPath("/boards/abc")).toBe("boards");
+    expect(sectionFromPath("/docs")).toBe("docs");
+    expect(sectionFromPath("/docs/abc/pages/def")).toBe("docs");
     expect(sectionFromPath("/plans")).toBe("plans");
     expect(sectionFromPath("/plans/abc")).toBe("plans");
     expect(sectionFromPath("/notepad")).toBe("notepad");

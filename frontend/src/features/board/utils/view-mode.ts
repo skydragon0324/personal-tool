@@ -1,9 +1,9 @@
-export type ViewMode = "board" | "table" | "progress";
+export type ViewMode = "board" | "table" | "page" | "progress";
 
 export const VIEW_MODE_STORAGE_KEY = "life-management.view-mode";
 
 export function isViewMode(value: string | null): value is ViewMode {
-  return value === "board" || value === "table" || value === "progress";
+  return value === "board" || value === "table" || value === "page" || value === "progress";
 }
 
 export function readViewMode(storage?: Pick<Storage, "getItem"> | null): ViewMode {

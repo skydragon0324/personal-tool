@@ -7,6 +7,7 @@ import { BOARD_CONTENT_GUTTER } from "../utils/board-layout";
 import {
   BoardViewIcon,
   GearIcon,
+  PageViewIcon,
   PeopleIcon,
   PlusIcon,
   SlidersIcon,
@@ -35,6 +36,7 @@ interface BoardHeaderProps {
 const VIEW_MODE_ITEMS: Array<{ value: ViewMode; label: () => string; icon: ReactNode }> = [
   { value: "board", label: () => t("board.viewBoard"), icon: <BoardViewIcon /> },
   { value: "table", label: () => t("board.viewTable"), icon: <TableViewIcon /> },
+  { value: "page", label: () => t("board.viewPage"), icon: <PageViewIcon /> },
   { value: "progress", label: () => t("board.viewProgress"), icon: <TrendIcon /> },
 ];
 

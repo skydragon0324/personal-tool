@@ -1,3 +1,4 @@
+import type * as Docs from "@/features/docs/types";
 import { translateServerText } from "@/i18n";
 
 /**
@@ -601,6 +602,137 @@ export const apiClient = {
       "/api/v1/notifications/preferences",
       { method: "PATCH", body: JSON.stringify(payload) },
     ),
+
+  listDocs: (show: Docs.DocFilter, query: string) => {
+    const search = new URLSearchParams({ show });
+    if (query) search.set("query", query);
+    return request<Docs.DocSummary[]>(`/api/v1/docs?${search.toString()}`);
+  },
+
+  getDoc: (docId: string) => request<Docs.DocDetail>(`/api/v1/docs/${docId}`),
+
+  createDoc: (payload: { board_id: string; title: string; first_page_title: string }) =>
+    request<Docs.DocDetail>("/api/v1/docs", { method: "POST", body: JSON.stringify(payload) }),
+
+  updateDoc: (docId: string, payload: { title: string }) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  duplicateDoc: (docId: string, boardId: string) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/duplicate`, {
+      method: "POST",
+      body: JSON.stringify({ board_id: boardId }),
+    }),
+
+  archiveDoc: (docId: string) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/archive`, { method: "POST" }),
+
+  restoreDoc: (docId: string) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/restore`, { method: "POST" }),
+
+  setDocFavorite: (docId: string, favorite: boolean) =>
+    request<void>(`/api/v1/docs/${docId}/favorite`, { method: favorite ? "PUT" : "DELETE" }),
+
+  getDocPeople: (docId: string) => request<Docs.DocPeople>(`/api/v1/docs/${docId}/people`),
+
+  updateDocSharing: (docId: string, boardRole: Docs.ShareRole) =>
+    request<Docs.DocPeople>(`/api/v1/docs/${docId}/sharing`, {
+      method: "PATCH",
+      body: JSON.stringify({ board_role: boardRole }),
+    }),
+
+  shareDoc: (docId: string, loginId: string, role: Docs.ShareRole) =>
+    request<Docs.DocPeople>(`/api/v1/docs/${docId}/shares`, {
+      method: "PUT",
+      body: JSON.stringify({ login_id: loginId, role }),
+    }),
+
+  removeDocShare: (docId: string, userId: string) =>
+    request<Docs.DocPeople>(`/api/v1/docs/${docId}/shares/${userId}`, { method: "DELETE" }),
+
+  uploadDocImage: (docId: string, file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<Docs.DocAttachment>(`/api/v1/docs/${docId}/attachments`, {
+      method: "POST",
+      body,
+    });
+  },
+
+  createDocPage: (docId: string, payload: { title: string; parent_page_id: string | null }) =>
+    request<Docs.DocPage>(`/api/v1/docs/${docId}/pages`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getDocPage: (pageId: string) => request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}`),
+
+  updateDocPage: (pageId: string, payload: Docs.DocPageUpdate) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteDocPage: (pageId: string, children: "move" | "delete") =>
+    request<Docs.DocDetail>(`/api/v1/doc-pages/${pageId}?children=${children}`, {
+      method: "DELETE",
+    }),
+
+  moveDocPage: (pageId: string, payload: { parent_page_id: string | null; position: number }) =>
+    request<Docs.DocDetail>(`/api/v1/doc-pages/${pageId}/move`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  duplicateDocPage: (pageId: string) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/duplicate`, { method: "POST" }),
+
+  listDocRevisions: (pageId: string) =>
+    request<Docs.DocRevisionSummary[]>(`/api/v1/doc-pages/${pageId}/revisions`),
+
+  getDocRevision: (pageId: string, revisionId: string) =>
+    request<Docs.DocRevision>(`/api/v1/doc-pages/${pageId}/revisions/${revisionId}`),
+
+  restoreDocRevision: (pageId: string, revisionId: string, expectedVersion: number) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/revisions/${revisionId}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ expected_version: expectedVersion }),
+    }),
+
+  /** Keeps edits that could not be saved in the page's history. */
+  keepDocConflictCopy: (pageId: string, payload: Pick<Docs.DocPage, "title" | "content">) =>
+    request<Docs.DocRevision>(`/api/v1/doc-pages/${pageId}/conflict-copies`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listDocComments: (pageId: string) =>
+    request<Docs.DocComment[]>(`/api/v1/doc-pages/${pageId}/comments`),
+
+  createDocComment: (
+    pageId: string,
+    payload: { body: string; parent_comment_id: string | null; mention_user_ids: string[] },
+  ) =>
+    request<Docs.DocComment>(`/api/v1/doc-pages/${pageId}/comments`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  resolveDocComment: (commentId: string, resolved: boolean) =>
+    request<Docs.DocComment>(`/api/v1/doc-comments/${commentId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ resolved }),
+    }),
+
+  getTaskReferences: (taskIds: string[]) =>
+    request<Docs.TaskReference[]>(
+      `/api/v1/task-references?${new URLSearchParams(taskIds.map((id) => ["ids", id])).toString()}`,
+    ),
+
+  listTaskDocPages: (taskId: string) =>
+    request<Docs.TaskDocPage[]>(`/api/v1/tasks/${taskId}/doc-pages`),
 
   listPlans: () => request<import("@/features/plans/types").PlanSummary[]>("/api/v1/plans"),
 

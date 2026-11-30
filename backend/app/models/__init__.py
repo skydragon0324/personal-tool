@@ -3,6 +3,17 @@ from app.models.board_column import BoardColumn
 from app.models.board_folder import BoardFolder
 from app.models.board_member import BoardMember
 from app.models.category import Category
+from app.models.doc import (
+    Doc,
+    DocAttachment,
+    DocComment,
+    DocCommentMention,
+    DocFavorite,
+    DocPage,
+    DocPageRevision,
+    DocPageTask,
+    DocShare,
+)
 from app.models.inbox_item import InboxItem
 from app.models.note import Note
 from app.models.notification import Notification, NotificationPreference
@@ -23,6 +34,15 @@ __all__ = [
     "BoardFolder",
     "BoardMember",
     "Category",
+    "Doc",
+    "DocAttachment",
+    "DocComment",
+    "DocCommentMention",
+    "DocFavorite",
+    "DocPage",
+    "DocPageRevision",
+    "DocPageTask",
+    "DocShare",
     "InboxItem",
     "Note",
     "Notification",

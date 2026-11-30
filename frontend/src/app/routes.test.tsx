@@ -39,10 +39,14 @@ jest.mock("@/pages/reports", () => ({ __esModule: true, default: () => "reports 
 jest.mock("@/pages/notepad", () => ({ __esModule: true, default: () => "notepad page" }));
 jest.mock("@/pages/schedule", () => ({ __esModule: true, default: () => "schedule page" }));
 jest.mock("@/pages/plans/index", () => ({ __esModule: true, default: () => "plans page" }));
+jest.mock("@/pages/docs/index", () => ({ __esModule: true, default: () => "docs page" }));
 jest.mock("@/pages/boards/index", () => ({ __esModule: true, default: () => "boards page" }));
 // The real board and plan pages, with their content replaced by the id they receive.
 jest.mock("@/features/board/components/board-page", () => ({
   BoardPage: ({ boardId }: { boardId: string }) => `board ${boardId}`,
+}));
+jest.mock("@/features/docs/components/doc-view", () => ({
+  DocView: ({ docId, pageId }: { docId: string; pageId: string | null }) => `doc ${docId} page ${pageId}`,
 }));
 jest.mock("@/features/plans/components/plan-detail-page", () => ({
   PlanDetailPage: ({ planId }: { planId: string }) => {
@@ -75,6 +79,9 @@ describe("routes", () => {
     ["/reports", "reports page"],
     ["/notepad", "notepad page"],
     ["/schedule", "schedule page"],
+    ["/docs", "docs page"],
+    ["/docs/doc-1", "doc doc-1 page null"],
+    ["/docs/doc-1/pages/page-1", "doc doc-1 page page-1"],
     ["/plans", "plans page"],
     ["/plans/plan-1", "plan plan-1"],
     ["/boards", "boards page"],

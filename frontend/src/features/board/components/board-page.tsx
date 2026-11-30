@@ -50,6 +50,7 @@ import { NoStatusesState } from "./no-statuses-state";
 import { ProgressView } from "./progress-view";
 import { showSaveNotice } from "./save-notice";
 import { StatusManagerModal } from "./status-manager-modal";
+import { TaskPageView } from "./task-page-view";
 import { TaskTable } from "./task-table";
 import { t } from "@/i18n";
 
@@ -575,6 +576,22 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
               setDetailMode(mode);
             }}
             onMoveStatus={(task, columnId) => void handleMoveStatus(task, columnId)}
+          />
+        </div>
+      ) : null}
+
+      {data && hasStatuses && viewMode === "page" ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <TaskPageView
+            columns={data.columns}
+            tasksByColumn={tasksByColumn}
+            people={people}
+            onOpenDetail={(task, mode = "view") => {
+              setViewingId(task.id);
+              setDetailMode(mode);
+            }}
+            onMoveStatus={(task, columnId) => void handleMoveStatus(task, columnId)}
+            onAssign={(task, userIds) => void handleAssign(task, userIds)}
           />
         </div>
       ) : null}

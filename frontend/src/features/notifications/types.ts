@@ -4,7 +4,9 @@ export type NotificationKind =
   | "task_reminder"
   | "board_shared"
   | "task_assigned"
-  | "task_overdue";
+  | "task_overdue"
+  | "doc_shared"
+  | "doc_mention";
 
 export interface AppNotification {
   id: string;
@@ -18,6 +20,8 @@ export interface AppNotification {
   board_id: string | null;
   task_id: string | null;
   schedule_entry_id: string | null;
+  doc_id?: string | null;
+  doc_page_id?: string | null;
   fire_at: string;
   read_at: string | null;
   created_at: string;

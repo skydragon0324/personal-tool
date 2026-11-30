@@ -19,6 +19,9 @@ const workspacePages: Record<string, () => Promise<PageModule>> = {
   schedule: () => import("@/pages/schedule"),
   plans: () => import("@/pages/plans/index"),
   "plans/:planId": () => import("@/pages/plans/plan"),
+  docs: () => import("@/pages/docs/index"),
+  "docs/:docId": () => import("@/pages/docs/doc"),
+  "docs/:docId/pages/:pageId": () => import("@/pages/docs/doc"),
   boards: () => import("@/pages/boards/index"),
   "boards/:boardId": () => import("@/pages/boards/board"),
 };

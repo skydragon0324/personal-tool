@@ -12,6 +12,7 @@ import {
   wasShortClick,
 } from "../utils/pointer-activation";
 import { AssigneeAvatars } from "./assignee-avatars";
+import { AssigneeMenuItems } from "./assignee-menu-items";
 import { CalendarIcon, DotsIcon, PersonIcon, ProgressMark } from "./board-ui-icons";
 import { t } from "@/i18n";
 
@@ -139,32 +140,7 @@ export function TaskCard({
               {onAssign && people.length ? (
                 <>
                   <Menu.Divider />
-                  <Menu.Label>{t("task.assignTo")}</Menu.Label>
-                  {/* Long member lists scroll instead of stretching the menu off the screen. */}
-                  <div className="overflow-y-auto overscroll-contain" style={{ maxHeight: "min(15rem, 40vh)" }}>
-                  {people.map((person) => {
-                    const ids = (task.assignees ?? []).map((item) => item.id);
-                    const assigned = ids.includes(person.user_id);
-                    return (
-                      <Menu.Item
-                        key={person.user_id}
-                        closeMenuOnClick={false}
-                        onClick={() =>
-                          onAssign(
-                            task,
-                            assigned ? ids.filter((id) => id !== person.user_id) : [...ids, person.user_id],
-                          )
-                        }
-                        rightSection={assigned ? "✓" : null}
-                      >
-                        {person.display_name}
-                      </Menu.Item>
-                    );
-                  })}
-                  </div>
-                  {task.assignees?.length ? (
-                    <Menu.Item onClick={() => onAssign(task, [])}>{t("task.unassignEveryone")}</Menu.Item>
-                  ) : null}
+                  <AssigneeMenuItems task={task} people={people} onAssign={onAssign} />
                 </>
               ) : null}
               <Menu.Divider />

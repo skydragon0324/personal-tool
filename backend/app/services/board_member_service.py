@@ -17,6 +17,8 @@ from app.models import (
     Board,
     BoardColumn,
     BoardMember,
+    Doc,
+    DocShare,
     Task,
     TaskAssignee,
     User,
@@ -124,6 +126,13 @@ def remove_member(
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
     _unassign(db, board.id, member_user_id)
+    # Leaving the board also ends any access set for them on its documents. These can be shared again.
+    db.execute(
+        delete(DocShare).where(
+            DocShare.user_id == member_user_id,
+            DocShare.doc_id.in_(select(Doc.id).where(Doc.board_id == board.id)),
+        )
+    )
     db.delete(member)
     db.commit()
     if member_user_id == user_id:

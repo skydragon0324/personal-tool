@@ -14,6 +14,7 @@ import { taskKeys } from "@/features/board/api/board-queries";
 import { AssigneeAvatars } from "@/features/board/components/assignee-avatars";
 import { useTaskDetail } from "@/features/board/hooks/use-task-detail";
 import { statusHeaderClass } from "@/features/board/utils/status-colors";
+import { TaskDocPages } from "@/features/docs/components/task-doc-pages";
 import { t } from "@/i18n";
 import { formatDateTime, formatTaskPeriod } from "@/lib/dates";
 import { screenHeight } from "@/lib/viewport";
@@ -318,6 +319,10 @@ export function TaskDetailModal({
                         {t("taskForm.noReferenceLinks")}
                       </Text>
                     )}
+                  </DetailSection>
+
+                  <DetailSection icon={<FileIcon />} title={t("docs.linkedPages")}>
+                    <TaskDocPages taskId={task.id} />
                   </DetailSection>
 
                   <DetailSection

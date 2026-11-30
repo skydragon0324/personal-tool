@@ -255,7 +255,7 @@ describe("large-screen sidebar", () => {
     const names = within(nav)
       .getAllByRole("link")
       .map((link) => link.getAttribute("aria-label"));
-    expect(names).toEqual(["Home", "Inbox (120)", "My Tasks (8)", "Calendar", "Reports", "Boards", "Plans", "Notepad", "Schedule"]);
+    expect(names).toEqual(["Home", "Inbox (120)", "My Tasks (8)", "Calendar", "Reports", "Boards", "Docs", "Plans", "Notepad", "Schedule"]);
     const calendar = within(nav).getByRole("link", { name: "Calendar" });
     expect(calendar).toHaveAttribute("aria-current", "page");
     expect(calendar.className).toContain("bg-[var(--app-primary-soft)]");

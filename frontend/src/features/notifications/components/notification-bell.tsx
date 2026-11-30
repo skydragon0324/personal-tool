@@ -28,6 +28,8 @@ const KIND_LABEL: Record<NotificationKind, () => string> = {
   board_shared: () => t("notifications.kindShared"),
   task_assigned: () => t("notifications.kindAssigned"),
   task_overdue: () => t("notifications.kindOverdue"),
+  doc_shared: () => t("notifications.kindDocShared"),
+  doc_mention: () => t("notifications.kindDocMention"),
 };
 
 const KIND_DOT: Record<NotificationKind, string> = {
@@ -37,6 +39,8 @@ const KIND_DOT: Record<NotificationKind, string> = {
   board_shared: "bg-violet-500",
   task_assigned: "bg-indigo-500",
   task_overdue: "bg-red-500",
+  doc_shared: "bg-cyan-500",
+  doc_mention: "bg-pink-500",
 };
 
 export function NotificationBell() {

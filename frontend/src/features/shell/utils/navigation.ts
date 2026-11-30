@@ -5,6 +5,7 @@ export type AppSection =
   | "inbox"
   | "reports"
   | "boards"
+  | "docs"
   | "plans"
   | "notepad"
   | "schedule";
@@ -29,6 +30,7 @@ export function sectionFromPath(pathname: string | null): AppSection {
   if (pathname === "/calendar") return "calendar";
   if (pathname === "/inbox" || pathname?.startsWith("/inbox/")) return "inbox";
   if (pathname === "/reports") return "reports";
+  if (pathname === "/docs" || pathname?.startsWith("/docs/")) return "docs";
   if (pathname === "/plans" || pathname?.startsWith("/plans/")) return "plans";
   if (pathname === "/notepad" || pathname?.startsWith("/notepad/")) return "notepad";
   if (pathname === "/schedule" || pathname?.startsWith("/schedule/")) return "schedule";

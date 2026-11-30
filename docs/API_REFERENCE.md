@@ -15,7 +15,7 @@ This document describes the Task Management HTTP API (FastAPI, version 2.0.0). T
 - [Interactive documentation and OpenAPI](#interactive-documentation-and-openapi)
 - [Security notes](#security-notes)
 - [Changing the API](#changing-the-api)
-- [Endpoints](#endpoints-89)
+- [Endpoints](#endpoints-119)
 - [Reference tables: data types and error codes](#reference-tables)
 
 ## Overview
@@ -281,7 +281,7 @@ In the generated part, **Errors** lists every error that the endpoint's code can
 
 <!-- GENERATED: do not edit below. Run backend/scripts/generate_api_docs.py -->
 
-## Endpoints (89)
+## Endpoints (119)
 
 ### Health
 
@@ -737,6 +737,16 @@ Delete an attached file.
 
 ### Tasks
 
+#### `GET /api/v1/tasks/{task_id}/doc-pages`
+
+List the pages that reference a task, in active documents you can open.
+
+- **Access:** Session cookie
+- **Path parameters:**
+  - `task_id`: UUID, required
+- **Success:** `200`. list of [TaskDocPage](#type-taskdocpage)
+- **Errors:** `401` `not_authenticated`; `404` `task_not_found`; `422` `validation_failed`
+
 #### `POST /api/v1/tasks`
 
 Create a task. It goes to the top of its status.
@@ -1014,6 +1024,315 @@ Delete a plan item.
   - `item_id`: UUID, required
 - **Success:** `204`. Empty
 - **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `invalid_origin`; `404` `plan_item_not_found`; `422` `validation_failed`
+
+### Docs
+
+#### `GET /api/v1/docs`
+
+List the documents you can open. `query` searches document titles, page titles and page text.
+
+- **Access:** Session cookie
+- **Query parameters:**
+  - `show`: `"active"` or `"favorites"` or `"archived"`, optional. default `"active"`
+  - `query`: string or null, optional. at most 100 characters
+- **Success:** `200`. list of [DocRead](#type-docread)
+- **Errors:** `401` `not_authenticated`; `422` `validation_failed`
+
+#### `POST /api/v1/docs`
+
+Create a document with one empty page on a board you own or are a member of.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Request body:** `application/json`, [DocCreate](#type-doccreate)
+- **Success:** `201`. [DocDetail](#type-docdetail)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `invalid_origin`; `404` `board_not_found`, `doc_not_found`; `422` `doc_board_archived`, `validation_failed`
+
+#### `GET /api/v1/docs/{doc_id}`
+
+Get a document and its page tree, without the content of the pages.
+
+- **Access:** Session cookie
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Success:** `200`. [DocDetail](#type-docdetail)
+- **Errors:** `401` `not_authenticated`; `404` `doc_not_found`; `422` `validation_failed`
+
+#### `PATCH /api/v1/docs/{doc_id}`
+
+Rename a document. Needs edit access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Request body:** `application/json`, [DocUpdate](#type-docupdate)
+- **Success:** `200`. [DocDetail](#type-docdetail)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_edit_access`, `invalid_origin`; `404` `doc_not_found`; `409` `doc_archived`; `422` `validation_failed`
+
+#### `POST /api/v1/docs/{doc_id}/duplicate`
+
+Copy a document's pages and images. Sharing, comments, history and favorites are not copied.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Request body:** `application/json`, [DocDuplicate](#type-docduplicate)
+- **Success:** `201`. [DocDetail](#type-docdetail)
+- **Errors:** `400` `content_type_not_allowed`, `empty_file`, `extension_not_allowed`, `invalid_storage_key`; `401` `not_authenticated`; `403` `csrf_failed`, `invalid_origin`; `404` `board_not_found`, `doc_not_found`, `file_not_found`; `413` `file_too_large`; `422` `doc_board_archived`, `validation_failed`
+
+#### `POST /api/v1/docs/{doc_id}/archive`
+
+Archive a document, which makes it read-only. Only people who manage it can do this.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Success:** `200`. [DocDetail](#type-docdetail)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_manage_access`, `invalid_origin`; `404` `doc_not_found`; `422` `validation_failed`
+
+#### `POST /api/v1/docs/{doc_id}/restore`
+
+Restore an archived document. Only people who manage it can do this.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Success:** `200`. [DocDetail](#type-docdetail)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_manage_access`, `invalid_origin`; `404` `doc_not_found`; `422` `validation_failed`
+
+#### `PUT /api/v1/docs/{doc_id}/favorite`
+
+Add a document to your favorites. Other people do not see this.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Success:** `204`. Empty
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `invalid_origin`; `404` `doc_not_found`; `422` `validation_failed`
+
+#### `DELETE /api/v1/docs/{doc_id}/favorite`
+
+Remove a document from your favorites.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Success:** `204`. Empty
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `invalid_origin`; `404` `doc_not_found`; `422` `validation_failed`
+
+#### `GET /api/v1/docs/{doc_id}/people`
+
+List everyone who can open a document, and their roles.
+
+- **Access:** Session cookie
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Success:** `200`. [DocPeople](#type-docpeople)
+- **Errors:** `401` `not_authenticated`; `404` `doc_not_found`; `422` `validation_failed`
+
+#### `PATCH /api/v1/docs/{doc_id}/sharing`
+
+Set what board members can do. Only people who manage the document can do this.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Request body:** `application/json`, [DocSharingUpdate](#type-docsharingupdate)
+- **Success:** `200`. [DocPeople](#type-docpeople)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_manage_access`, `invalid_origin`; `404` `doc_not_found`; `422` `validation_failed`
+
+#### `PUT /api/v1/docs/{doc_id}/shares`
+
+Give one person their own access, or change it. Only people who manage the document can do this.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Request body:** `application/json`, [DocShareInput](#type-docshareinput)
+- **Success:** `200`. [DocPeople](#type-docpeople)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_manage_access`, `invalid_origin`; `404` `doc_not_found`, `login_id_not_found`; `409` `doc_share_manager`; `422` `validation_failed`
+
+#### `DELETE /api/v1/docs/{doc_id}/shares/{person_id}`
+
+Remove someone's own access. Board members get the board's access again. Only people who manage the document can do this.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+  - `person_id`: UUID, required
+- **Success:** `200`. [DocPeople](#type-docpeople)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_manage_access`, `invalid_origin`; `404` `doc_not_found`; `422` `validation_failed`
+
+#### `POST /api/v1/docs/{doc_id}/attachments`
+
+Upload a PNG, JPEG, GIF or WebP image for use in a document's pages. Needs edit access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Request body:** `multipart/form-data` with `file` (the file)
+- **Success:** `201`. [DocAttachmentRead](#type-docattachmentread)
+- **Errors:** `400` `content_type_not_allowed`, `doc_images_only`, `empty_file`, `extension_not_allowed`, `invalid_storage_key`; `401` `not_authenticated`; `403` `csrf_failed`, `doc_edit_access`, `invalid_origin`; `404` `doc_not_found`; `409` `doc_archived`; `413` `file_too_large`; `422` `validation_failed`
+
+#### `GET /api/v1/doc-attachments/{attachment_id}/download`
+
+Download an image. You must be able to open its document.
+
+- **Access:** Session cookie
+- **Path parameters:**
+  - `attachment_id`: UUID, required
+- **Success:** `200`. The file
+- **Errors:** `400` `invalid_storage_key`; `401` `not_authenticated`; `404` `attachment_not_found`, `file_not_found`; `422` `validation_failed`
+
+#### `POST /api/v1/docs/{doc_id}/pages`
+
+Add an empty page or subpage after the others in the same place. Needs edit access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `doc_id`: UUID, required
+- **Request body:** `application/json`, [DocPageCreate](#type-docpagecreate)
+- **Success:** `201`. [DocPageRead](#type-docpageread)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_edit_access`, `invalid_origin`; `404` `doc_not_found`, `doc_page_not_found`; `409` `doc_archived`; `422` `validation_failed`
+
+#### `GET /api/v1/doc-pages/{page_id}`
+
+Get a page and its content.
+
+- **Access:** Session cookie
+- **Path parameters:**
+  - `page_id`: UUID, required
+- **Success:** `200`. [DocPageRead](#type-docpageread)
+- **Errors:** `401` `not_authenticated`; `404` `doc_not_found`, `doc_page_not_found`; `422` `validation_failed`
+
+#### `PATCH /api/v1/doc-pages/{page_id}`
+
+Save a page's title or content. Needs edit access. If the page has changed since `expected_version`, nothing is saved and the response is 409.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `page_id`: UUID, required
+- **Request body:** `application/json`, [DocPageUpdate](#type-docpageupdate)
+- **Success:** `200`. [DocPageRead](#type-docpageread)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_edit_access`, `invalid_origin`; `404` `doc_not_found`, `doc_page_not_found`; `409` `doc_archived`, `doc_page_version_stale`; `413` `doc_content_too_large`; `422` `doc_content_invalid`, `doc_image_not_uploaded`, `unsafe_url`, `validation_failed`
+
+#### `DELETE /api/v1/doc-pages/{page_id}`
+
+Permanently delete a page with its comments and history. Its subpages take its place, or are deleted too with `children=delete`. Needs edit access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `page_id`: UUID, required
+- **Query parameters:**
+  - `children`: `"move"` or `"delete"`, optional. default `"move"`
+- **Success:** `200`. [DocDetail](#type-docdetail)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_edit_access`, `invalid_origin`; `404` `doc_not_found`, `doc_page_not_found`; `409` `doc_archived`, `doc_last_page`; `422` `validation_failed`
+
+#### `POST /api/v1/doc-pages/{page_id}/move`
+
+Move a page and its subpages to another place in the same document. Needs edit access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `page_id`: UUID, required
+- **Request body:** `application/json`, [DocPageMove](#type-docpagemove)
+- **Success:** `200`. [DocDetail](#type-docdetail)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_edit_access`, `invalid_origin`; `404` `doc_not_found`, `doc_page_not_found`; `409` `doc_archived`; `422` `doc_page_cycle`, `validation_failed`
+
+#### `POST /api/v1/doc-pages/{page_id}/duplicate`
+
+Copy a page and its subpages, right after the original. Needs edit access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `page_id`: UUID, required
+- **Success:** `201`. [DocPageRead](#type-docpageread)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_edit_access`, `invalid_origin`; `404` `doc_not_found`, `doc_page_not_found`; `409` `doc_archived`; `422` `validation_failed`
+
+#### `GET /api/v1/doc-pages/{page_id}/revisions`
+
+List a page's saved versions, newest first. Needs edit access.
+
+- **Access:** Session cookie
+- **Path parameters:**
+  - `page_id`: UUID, required
+- **Success:** `200`. list of [DocRevisionSummary](#type-docrevisionsummary)
+- **Errors:** `401` `not_authenticated`; `403` `doc_edit_access`; `404` `doc_not_found`, `doc_page_not_found`; `422` `validation_failed`
+
+#### `GET /api/v1/doc-pages/{page_id}/revisions/{revision_id}`
+
+Get one saved version of a page and its content. Needs edit access.
+
+- **Access:** Session cookie
+- **Path parameters:**
+  - `page_id`: UUID, required
+  - `revision_id`: UUID, required
+- **Success:** `200`. [DocRevisionRead](#type-docrevisionread)
+- **Errors:** `401` `not_authenticated`; `403` `doc_edit_access`; `404` `doc_not_found`, `doc_page_not_found`, `doc_revision_not_found`; `422` `validation_failed`
+
+#### `POST /api/v1/doc-pages/{page_id}/revisions/{revision_id}/restore`
+
+Restore a saved version as a new version. The one it replaces stays in the history. Needs edit access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `page_id`: UUID, required
+  - `revision_id`: UUID, required
+- **Request body:** `application/json`, [DocRevisionRestore](#type-docrevisionrestore)
+- **Success:** `200`. [DocPageRead](#type-docpageread)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_edit_access`, `invalid_origin`; `404` `doc_not_found`, `doc_page_not_found`, `doc_revision_not_found`; `409` `doc_archived`, `doc_page_version_stale`; `422` `validation_failed`
+
+#### `POST /api/v1/doc-pages/{page_id}/conflict-copies`
+
+Keep edits that conflict with the saved page in its history, without changing the page. Needs edit access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `page_id`: UUID, required
+- **Request body:** `application/json`, [DocConflictCopy](#type-docconflictcopy)
+- **Success:** `201`. [DocRevisionRead](#type-docrevisionread)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_edit_access`, `invalid_origin`; `404` `doc_not_found`, `doc_page_not_found`; `409` `doc_archived`; `413` `doc_content_too_large`; `422` `doc_content_invalid`, `doc_image_not_uploaded`, `unsafe_url`, `validation_failed`
+
+#### `GET /api/v1/doc-pages/{page_id}/comments`
+
+List a page's comments and replies, oldest first.
+
+- **Access:** Session cookie
+- **Path parameters:**
+  - `page_id`: UUID, required
+- **Success:** `200`. list of [DocCommentRead](#type-doccommentread)
+- **Errors:** `401` `not_authenticated`; `404` `doc_not_found`, `doc_page_not_found`; `422` `validation_failed`
+
+#### `POST /api/v1/doc-pages/{page_id}/comments`
+
+Comment on a page or reply to a thread. Mentioned people get a notification. Needs comment access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `page_id`: UUID, required
+- **Request body:** `application/json`, [DocCommentCreate](#type-doccommentcreate)
+- **Success:** `201`. [DocCommentRead](#type-doccommentread)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_comment_access`, `invalid_origin`; `404` `doc_comment_not_found`, `doc_not_found`, `doc_page_not_found`; `409` `doc_archived`; `422` `doc_mention_no_access`, `validation_failed`
+
+#### `PATCH /api/v1/doc-comments/{comment_id}`
+
+Resolve or reopen a thread, using the id of its first comment. Needs comment access.
+
+- **Access:** Session cookie, allowed `Origin` and CSRF token
+- **Path parameters:**
+  - `comment_id`: UUID, required
+- **Request body:** `application/json`, [DocCommentUpdate](#type-doccommentupdate)
+- **Success:** `200`. [DocCommentRead](#type-doccommentread)
+- **Errors:** `401` `not_authenticated`; `403` `csrf_failed`, `doc_comment_access`, `invalid_origin`; `404` `doc_comment_not_found`, `doc_not_found`, `doc_page_not_found`; `409` `doc_archived`; `422` `doc_comment_not_thread`, `validation_failed`
+
+#### `GET /api/v1/task-references`
+
+Get the current title and status of up to 100 tasks. Tasks you cannot open are left out.
+
+- **Access:** Session cookie
+- **Query parameters:**
+  - `ids`: list of UUID, required. at least 1 items; at most 100 items
+- **Success:** `200`. list of [TaskReference](#type-taskreference)
+- **Errors:** `401` `not_authenticated`; `422` `validation_failed`
 
 ### Notes
 
@@ -1663,6 +1982,283 @@ One task in the cross-board task list on the Boards page.
 | `subtask_total` | integer | yes | – |
 | `subtask_completed` | integer | yes | – |
 
+<a id="type-docattachmentread"></a>
+
+#### DocAttachmentRead
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `original_name` | string | yes | – |
+| `download_url` | string | yes | – |
+
+<a id="type-doccommentcreate"></a>
+
+#### DocCommentCreate
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `body` | string | yes | at least 1 characters; at most 5000 characters |
+| `parent_comment_id` | UUID or null | no | – |
+| `mention_user_ids` | list of UUID | no | at most 50 items |
+
+<a id="type-doccommentperson"></a>
+
+#### DocCommentPerson
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `display_name` | string | yes | – |
+
+<a id="type-doccommentread"></a>
+
+#### DocCommentRead
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `page_id` | UUID | yes | – |
+| `parent_comment_id` | UUID or null | yes | – |
+| `author` | [DocCommentPerson](#type-doccommentperson) or null | yes | – |
+| `body` | string | yes | – |
+| `mentions` | list of [DocCommentPerson](#type-doccommentperson) | yes | – |
+| `resolved_at` | date-time or null | yes | – |
+| `resolved_by_name` | string or null | yes | – |
+| `created_at` | date-time | yes | – |
+
+<a id="type-doccommentupdate"></a>
+
+#### DocCommentUpdate
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `resolved` | boolean | yes | – |
+
+<a id="type-docconflictcopy"></a>
+
+#### DocConflictCopy
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `title` | string | yes | at least 1 characters; at most 160 characters |
+| `content` | object or null | no | – |
+
+<a id="type-doccreate"></a>
+
+#### DocCreate
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `board_id` | UUID | yes | – |
+| `title` | string | yes | at least 1 characters; at most 160 characters |
+| `first_page_title` | string | no | at least 1 characters; at most 160 characters; default `"Untitled page"` |
+
+<a id="type-docdetail"></a>
+
+#### DocDetail
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `title` | string | yes | – |
+| `board_id` | UUID or null | yes | – |
+| `board_name` | string or null | yes | – |
+| `role` | `"view"` or `"comment"` or `"edit"` or `"manage"` | yes | – |
+| `is_favorite` | boolean | yes | – |
+| `page_count` | integer | yes | – |
+| `archived_at` | date-time or null | yes | – |
+| `created_at` | date-time | yes | – |
+| `updated_at` | date-time | yes | – |
+| `match` | [DocMatch](#type-docmatch) or null | no | – |
+| `pages` | list of [DocPageSummary](#type-docpagesummary) | yes | – |
+
+<a id="type-docduplicate"></a>
+
+#### DocDuplicate
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `board_id` | UUID | yes | – |
+
+<a id="type-docmatch"></a>
+
+#### DocMatch
+
+The page that matched a search, with the text around the match if its content matched.
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `page_id` | UUID | yes | – |
+| `title` | string | yes | – |
+| `snippet` | string or null | no | – |
+
+<a id="type-docpagecreate"></a>
+
+#### DocPageCreate
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `title` | string | yes | at least 1 characters; at most 160 characters |
+| `parent_page_id` | UUID or null | no | – |
+
+<a id="type-docpagemove"></a>
+
+#### DocPageMove
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `parent_page_id` | UUID or null | yes | – |
+| `position` | integer | yes | at least 0.0 |
+
+<a id="type-docpageread"></a>
+
+#### DocPageRead
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `parent_page_id` | UUID or null | yes | – |
+| `position` | integer | yes | – |
+| `title` | string | yes | – |
+| `version` | integer | yes | – |
+| `doc_id` | UUID | yes | – |
+| `content` | object or null | yes | – |
+| `updated_by_name` | string or null | yes | – |
+| `created_at` | date-time | yes | – |
+| `updated_at` | date-time | yes | – |
+
+<a id="type-docpagesummary"></a>
+
+#### DocPageSummary
+
+A page in the page tree, without its content.
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `parent_page_id` | UUID or null | yes | – |
+| `position` | integer | yes | – |
+| `title` | string | yes | – |
+| `version` | integer | yes | – |
+
+<a id="type-docpageupdate"></a>
+
+#### DocPageUpdate
+
+Fields you leave out stay the same.
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `expected_version` | integer | yes | at least 1.0 |
+| `title` | string or null | no | at least 1 characters; at most 160 characters |
+| `content` | object or null | no | – |
+| `new_revision` | boolean | no | default `false` |
+
+<a id="type-docpeople"></a>
+
+#### DocPeople
+
+Everyone who can open the document.
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `board_role` | `"view"` or `"comment"` or `"edit"` | yes | – |
+| `people` | list of [DocPerson](#type-docperson) | yes | – |
+
+<a id="type-docperson"></a>
+
+#### DocPerson
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `user_id` | UUID | yes | – |
+| `display_name` | string | yes | – |
+| `login_id` | string | yes | – |
+| `role` | `"view"` or `"comment"` or `"edit"` or `"manage"` | yes | – |
+| `on_board` | boolean | yes | – |
+| `has_share` | boolean | yes | – |
+
+<a id="type-docread"></a>
+
+#### DocRead
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `title` | string | yes | – |
+| `board_id` | UUID or null | yes | – |
+| `board_name` | string or null | yes | – |
+| `role` | `"view"` or `"comment"` or `"edit"` or `"manage"` | yes | – |
+| `is_favorite` | boolean | yes | – |
+| `page_count` | integer | yes | – |
+| `archived_at` | date-time or null | yes | – |
+| `created_at` | date-time | yes | – |
+| `updated_at` | date-time | yes | – |
+| `match` | [DocMatch](#type-docmatch) or null | no | – |
+
+<a id="type-docrevisionread"></a>
+
+#### DocRevisionRead
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `version` | integer | yes | – |
+| `kind` | `"created"` or `"edit"` or `"restore"` or `"conflict"` | yes | – |
+| `title` | string | yes | – |
+| `user_name` | string or null | yes | – |
+| `created_at` | date-time | yes | – |
+| `updated_at` | date-time | yes | – |
+| `content` | object or null | yes | – |
+
+<a id="type-docrevisionrestore"></a>
+
+#### DocRevisionRestore
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `expected_version` | integer | yes | at least 1.0 |
+
+<a id="type-docrevisionsummary"></a>
+
+#### DocRevisionSummary
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `version` | integer | yes | – |
+| `kind` | `"created"` or `"edit"` or `"restore"` or `"conflict"` | yes | – |
+| `title` | string | yes | – |
+| `user_name` | string or null | yes | – |
+| `created_at` | date-time | yes | – |
+| `updated_at` | date-time | yes | – |
+
+<a id="type-docshareinput"></a>
+
+#### DocShareInput
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `login_id` | string | yes | – |
+| `role` | `"view"` or `"comment"` or `"edit"` | yes | – |
+
+<a id="type-docsharingupdate"></a>
+
+#### DocSharingUpdate
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `board_role` | `"view"` or `"comment"` or `"edit"` | yes | – |
+
+<a id="type-docupdate"></a>
+
+#### DocUpdate
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `title` | string | yes | at least 1 characters; at most 160 characters |
+
 <a id="type-inboxitemcreate"></a>
 
 #### InboxItemCreate
@@ -1790,7 +2386,7 @@ One task in the cross-board task list on the Boards page.
 | Field | Type | Required | Rules |
 |---|---|---|---|
 | `id` | UUID | yes | – |
-| `kind` | `"daily_digest"` or `"schedule_start"` or `"task_reminder"` or `"board_shared"` or `"task_assigned"` or `"task_overdue"` | yes | – |
+| `kind` | `"daily_digest"` or `"schedule_start"` or `"task_reminder"` or `"board_shared"` or `"task_assigned"` or `"task_overdue"` or `"doc_shared"` or `"doc_mention"` | yes | – |
 | `title` | string | yes | – |
 | `body` | string | yes | – |
 | `body_key` | string or null | no | – |
@@ -1798,6 +2394,8 @@ One task in the cross-board task list on the Boards page.
 | `board_id` | UUID or null | yes | – |
 | `task_id` | UUID or null | yes | – |
 | `schedule_entry_id` | UUID or null | yes | – |
+| `doc_id` | UUID or null | no | – |
+| `doc_page_id` | UUID or null | no | – |
 | `fire_at` | date-time | yes | – |
 | `read_at` | date-time or null | yes | – |
 | `created_at` | date-time | yes | – |
@@ -2305,6 +2903,19 @@ A sub-task as listed under its parent. Open the sub-task itself for full details
 | `parent` | [TaskParentRead](#type-taskparentread) or null | no | – |
 | `category` | [CategorySummary](#type-categorysummary) | yes | – |
 
+<a id="type-taskdocpage"></a>
+
+#### TaskDocPage
+
+A page that references a task.
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `page_id` | UUID | yes | – |
+| `page_title` | string | yes | – |
+| `doc_id` | UUID | yes | – |
+| `doc_title` | string | yes | – |
+
 <a id="type-taskhistoryread"></a>
 
 #### TaskHistoryRead
@@ -2371,6 +2982,21 @@ A sub-task as listed under its parent. Open the sub-task itself for full details
 |---|---|---|---|
 | `id` | UUID | yes | – |
 | `title` | string | yes | – |
+
+<a id="type-taskreference"></a>
+
+#### TaskReference
+
+A task's current title and status.
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `id` | UUID | yes | – |
+| `title` | string | yes | – |
+| `board_id` | UUID | yes | – |
+| `status_name` | string | yes | – |
+| `status_color` | string | yes | – |
+| `is_done` | boolean | yes | – |
 
 <a id="type-tasksummaryread"></a>
 
@@ -2526,6 +3152,7 @@ Parts of a message in `{braces}` vary. Their values are also sent in `params`.
 | `choose_active_status` | Choose a valid active status to move tasks into |
 | `choose_target_status` | Choose an active status on the target board |
 | `column_not_found` | Column not found |
+| `comment_required` | Comment is required |
 | `completed_status_required` | At least one status must count as completed |
 | `content_type_not_allowed` | Content type '{type}' is not allowed |
 | `csrf_failed` | CSRF check failed |
@@ -2533,6 +3160,25 @@ Parts of a message in `{braces}` vary. Their values are also sent in `params`.
 | `current_password_wrong` | Current password is incorrect |
 | `date_range_required` | Both start_date and end_date are required |
 | `date_range_too_long` | Date range cannot exceed {days} days |
+| `doc_archived` | Archived documents are read-only. Restore the document first. |
+| `doc_board_archived` | Choose a board that is not archived |
+| `doc_comment_access` | You need comment access to this document |
+| `doc_comment_not_found` | Comment not found |
+| `doc_comment_not_thread` | Only the first comment of a thread can be resolved |
+| `doc_content_invalid` | The page content is not valid |
+| `doc_content_too_large` | The page is too large |
+| `doc_edit_access` | You need edit access to this document |
+| `doc_image_not_uploaded` | Images must be uploaded to the document |
+| `doc_images_only` | Only images can be added to a document |
+| `doc_last_page` | A document must keep at least one page |
+| `doc_manage_access` | Only people who manage this document can do this |
+| `doc_mention_no_access` | You can only mention people who can open this document |
+| `doc_not_found` | Document not found |
+| `doc_page_cycle` | A page cannot be moved inside itself or its subpages |
+| `doc_page_not_found` | Page not found |
+| `doc_page_version_stale` | This page was changed somewhere else |
+| `doc_revision_not_found` | Page version not found |
+| `doc_share_manager` | This person already manages the document |
 | `empty_file` | Empty file |
 | `end_before_start` | end_date must be on or after start_date |
 | `end_time_after_start` | end_time must be later than start_time |

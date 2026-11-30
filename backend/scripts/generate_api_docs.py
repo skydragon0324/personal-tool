@@ -54,6 +54,7 @@ GROUPS: list[tuple[str, tuple[str, ...]]] = [
     ("Calendar", ("/calendar",)),
     ("Schedule", ("/schedule",)),
     ("Plans", ("/plans", "/plan-days", "/plan-items")),
+    ("Docs", ("/docs", "/doc-pages", "/doc-comments", "/doc-attachments", "/task-references")),
     ("Notes", ("/notes",)),
     ("Notifications", ("/notifications",)),
     ("Dashboard and today", ("/dashboard", "/today")),

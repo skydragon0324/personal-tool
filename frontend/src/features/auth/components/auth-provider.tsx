@@ -10,6 +10,9 @@ import type {
   RegisterPayload,
 } from "@/features/auth/types";
 import { clearUserLocalState } from "@/features/auth/utils/clear-user-state";
+import { clearDocDrafts, hasDocDrafts } from "@/features/docs/utils/doc-drafts";
+import { discardAllSessions, flushAllSessions } from "@/features/docs/utils/page-session";
+import { t } from "@/i18n";
 import { ApiError, apiClient, setCsrfToken, setUnauthorizedHandler } from "@/lib/api-client";
 
 interface AuthContextValue {
@@ -67,6 +70,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (user: AuthUser, csrfToken: string) => {
       await queryClient.cancelQueries();
       clearUserLocalState(window.localStorage);
+      // Someone else's unsaved edits. This user's own ones may be from an expired session.
+      clearDocDrafts(user.id);
       setCsrfToken(csrfToken);
       queryClient.setQueryData(authKeys.me, user);
       window.location.assign("/today");
@@ -91,6 +96,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    // Logging out deletes unsaved edits from this browser, so save them first, or ask.
+    const allSaved = (await flushAllSessions()) && !hasDocDrafts();
+    if (!allSaved && !window.confirm(t("docs.logoutUnsaved"))) return;
+    discardAllSessions();
+    clearDocDrafts();
     try {
       await apiClient.logout();
     } finally {
