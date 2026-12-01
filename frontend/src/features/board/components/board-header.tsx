@@ -1,13 +1,13 @@
 import { ActionIcon, Button, Menu, SegmentedControl, Tooltip } from "@mantine/core";
 import type { ReactNode } from "react";
 
-import type { ViewMode } from "../utils/view-mode";
+import type { BoardTab } from "../utils/view-mode";
 import { BoardGlyph, boardColorClass } from "../utils/board-icons";
 import { BOARD_CONTENT_GUTTER } from "../utils/board-layout";
 import {
   BoardViewIcon,
+  DocumentsIcon,
   GearIcon,
-  PageViewIcon,
   PeopleIcon,
   PlusIcon,
   SlidersIcon,
@@ -22,8 +22,10 @@ interface BoardHeaderProps {
   boardColor?: string;
   boardIcon?: string | null;
   timezone?: string;
-  viewMode: ViewMode;
-  onViewModeChange: (mode: ViewMode) => void;
+  viewMode: BoardTab;
+  onViewModeChange: (mode: BoardTab) => void;
+  /** A document has its own Share button, so the board's is in the menu then. */
+  isDocumentOpen: boolean;
   onQuickAdd: () => void;
   onManageStatuses: () => void;
   onShare: () => void;
@@ -33,11 +35,11 @@ interface BoardHeaderProps {
   quickAddDisabled?: boolean;
 }
 
-const VIEW_MODE_ITEMS: Array<{ value: ViewMode; label: () => string; icon: ReactNode }> = [
+const VIEW_MODE_ITEMS: Array<{ value: BoardTab; label: () => string; icon: ReactNode }> = [
   { value: "board", label: () => t("board.viewBoard"), icon: <BoardViewIcon /> },
   { value: "table", label: () => t("board.viewTable"), icon: <TableViewIcon /> },
-  { value: "page", label: () => t("board.viewPage"), icon: <PageViewIcon /> },
   { value: "progress", label: () => t("board.viewProgress"), icon: <TrendIcon /> },
+  { value: "documents", label: () => t("board.viewDocuments"), icon: <DocumentsIcon /> },
 ];
 
 export function BoardHeader({
@@ -47,6 +49,7 @@ export function BoardHeader({
   timezone,
   viewMode,
   onViewModeChange,
+  isDocumentOpen,
   onQuickAdd,
   onManageStatuses,
   onShare,
@@ -54,8 +57,15 @@ export function BoardHeader({
   memberCount = 0,
   quickAddDisabled = false,
 }: BoardHeaderProps) {
+  const shareLabel =
+    memberCount > 0 ? t("board.shareWithCount", { count: memberCount + 1 }) : t("board.share");
+
   return (
-    <header className="z-30 shrink-0 border-b border-[var(--app-border)] bg-[var(--app-surface)]/90 backdrop-blur-xl">
+    <header
+      className={`${
+        viewMode === "documents" ? "docs-theme " : ""
+      }z-30 shrink-0 border-b border-[var(--app-border)] bg-[var(--app-surface)]/90 backdrop-blur-xl`}
+    >
       <div className={`${BOARD_CONTENT_GUTTER} flex flex-wrap items-center justify-between gap-3 py-3`}>
         <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
           <div className="flex min-w-0 items-center gap-3">
@@ -78,7 +88,7 @@ export function BoardHeader({
             <SegmentedControl
               size="sm"
               value={viewMode}
-              onChange={(value) => onViewModeChange(value as ViewMode)}
+              onChange={(value) => onViewModeChange(value as BoardTab)}
               data={VIEW_MODE_ITEMS.map((item) => ({
                 value: item.value,
                 label: (
@@ -94,21 +104,35 @@ export function BoardHeader({
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Tooltip label={t("board.createStatusFirst")} disabled={!quickAddDisabled}>
-            <span>
-              <Button onClick={onQuickAdd} disabled={quickAddDisabled} leftSection={<PlusIcon />}>
-                {t("board.quickAdd")}
-              </Button>
-            </span>
-          </Tooltip>
-          {isOwner ? (
-            <Button variant="default" onClick={onManageStatuses} leftSection={<SlidersIcon />}>
-              {t("board.manageStatuses")}
+          {viewMode === "documents" ? null : (
+            <>
+              <Tooltip label={t("board.createStatusFirst")} disabled={!quickAddDisabled}>
+                <span>
+                  <Button
+                    onClick={onQuickAdd}
+                    disabled={quickAddDisabled}
+                    leftSection={<PlusIcon />}
+                  >
+                    {t("board.quickAdd")}
+                  </Button>
+                </span>
+              </Tooltip>
+              {isOwner ? (
+                <Button
+                  variant="default"
+                  onClick={onManageStatuses}
+                  leftSection={<SlidersIcon />}
+                >
+                  {t("board.manageStatuses")}
+                </Button>
+              ) : null}
+            </>
+          )}
+          {isDocumentOpen ? null : (
+            <Button variant="default" onClick={onShare} leftSection={<PeopleIcon />}>
+              {shareLabel}
             </Button>
-          ) : null}
-          <Button variant="default" onClick={onShare} leftSection={<PeopleIcon />}>
-            {memberCount > 0 ? t("board.shareWithCount", { count: memberCount + 1 }) : t("board.share")}
-          </Button>
+          )}
           <Menu shadow="md" width={240} position="bottom-end">
             <Menu.Target>
               <ActionIcon variant="default" size="lg" aria-label={t("board.settings")}>
@@ -130,6 +154,7 @@ export function BoardHeader({
                 <Menu.Divider />
               </div>
               <Menu.Label>{t("board.board")}</Menu.Label>
+              {isDocumentOpen ? <Menu.Item onClick={onShare}>{shareLabel}</Menu.Item> : null}
               <Menu.Item disabled>{t("board.timezone", { zone: timezone ?? "Asia/Seoul" })}</Menu.Item>
             </Menu.Dropdown>
           </Menu>

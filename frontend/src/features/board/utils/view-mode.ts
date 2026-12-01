@@ -1,9 +1,12 @@
-export type ViewMode = "board" | "table" | "page" | "progress";
+export type ViewMode = "board" | "table" | "progress";
+
+/** Documents has its own address, and is never saved as the board's view of its tasks. */
+export type BoardTab = ViewMode | "documents";
 
 export const VIEW_MODE_STORAGE_KEY = "life-management.view-mode";
 
 export function isViewMode(value: string | null): value is ViewMode {
-  return value === "board" || value === "table" || value === "page" || value === "progress";
+  return value === "board" || value === "table" || value === "progress";
 }
 
 export function readViewMode(storage?: Pick<Storage, "getItem"> | null): ViewMode {

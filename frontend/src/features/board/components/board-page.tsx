@@ -1,13 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Loader } from "@mantine/core";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAuth } from "@/features/auth/components/auth-provider";
+import { boardDocsHref } from "@/features/docs/utils/page-tree";
 import { DeleteTaskDialog } from "@/features/tasks/components/delete-task-dialog";
 import { TaskDetailModal } from "@/features/tasks/components/task-detail-modal";
 import { TaskDialog } from "@/features/tasks/components/task-dialog";
 import { ApiError } from "@/lib/api-client";
 import { formatRangeLabel, todayISO } from "@/lib/dates";
+import { useRouter } from "@/lib/navigation";
 import { notifyApiError, notifyConflict, notifySuccess } from "@/lib/notify";
 import { OPEN_TASK_EVENT, type OpenTaskDetail } from "@/lib/open-task-event";
+import { readTaskViewStyle, taskPageHref } from "@/lib/task-view-style";
 import { screenHeight } from "@/lib/viewport";
 import { tasksByColumnFromView } from "../api/board-queries";
 import { useBoard } from "../hooks/use-board";
@@ -50,16 +54,32 @@ import { NoStatusesState } from "./no-statuses-state";
 import { ProgressView } from "./progress-view";
 import { showSaveNotice } from "./save-notice";
 import { StatusManagerModal } from "./status-manager-modal";
-import { TaskPageView } from "./task-page-view";
 import { TaskTable } from "./task-table";
 import { t } from "@/i18n";
+
+// Only downloaded when the tab is opened.
+const BoardDocs = lazy(() =>
+  import("@/features/docs/components/board-docs").then((module) => ({ default: module.BoardDocs })),
+);
 
 interface BoardPageProps {
   boardId: string;
   initialDate: string;
+  /** Show the Documents tab instead of the tasks. It has its own address. */
+  showDocuments: boolean;
+  /** The document and page that are open there. */
+  docId: string | null;
+  pageId: string | null;
 }
 
-export function BoardPage({ boardId, initialDate }: BoardPageProps) {
+export function BoardPage({
+  boardId,
+  initialDate,
+  showDocuments,
+  docId,
+  pageId,
+}: BoardPageProps) {
+  const router = useRouter();
   const { prefs, updatePrefs } = useBoardPreferences(boardId);
   const defaultRange = rangeForMode(prefs.rangeMode, initialDate, prefs.anchorDate);
   const [pickerRange, setPickerRange] = useState<DateRangeValue>(defaultRange);
@@ -156,11 +176,15 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
 
   useEffect(() => {
     const task = new URLSearchParams(window.location.search).get("task");
-    if (task) {
-      setViewingId(task);
-      setDetailMode("view");
+    if (!task) return;
+    if (readTaskViewStyle() === "page") {
+      // Replaces this address, so Back does not open the task again.
+      router.replace(taskPageHref(task));
+      return;
     }
-  }, [boardId]);
+    setViewingId(task);
+    setDetailMode("view");
+  }, [boardId, router]);
 
   useEffect(() => {
     function onOpenTask(event: Event) {
@@ -172,6 +196,31 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
     window.addEventListener(OPEN_TASK_EVENT, onOpenTask);
     return () => window.removeEventListener(OPEN_TASK_EVENT, onOpenTask);
   }, [boardId]);
+
+  useEffect(() => {
+    // For example, after Back while a task was open.
+    if (showDocuments) setViewingId(null);
+  }, [showDocuments, docId, pageId]);
+
+  function openTaskPage(taskId: string, mode: "view" | "edit" = "view") {
+    // Closes the modal now: a very quick Back can return before this board has been removed.
+    setViewingId(null);
+    if (window.location.search) {
+      // Removes `?task=` from this history entry. Otherwise, Back would return to the board and
+      // open the task page again. The router's own state for the entry is kept.
+      window.history.replaceState(window.history.state, "", `/boards/${boardId}`);
+    }
+    router.push(taskPageHref(taskId, mode));
+  }
+
+  function openDetail(task: TaskSummary, mode: "view" | "edit" = "view") {
+    if (readTaskViewStyle() === "page") {
+      openTaskPage(task.id, mode);
+      return;
+    }
+    setViewingId(task.id);
+    setDetailMode(mode);
+  }
 
   const tasksByColumn = useMemo(() => {
     if (!data) return {};
@@ -401,17 +450,20 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
   viewSavedTaskRef.current = viewSavedTask;
 
   const hasStatuses = (data?.columns.length ?? 0) > 0;
-  const showEmptyStatuses = Boolean(data && !hasStatuses);
+  const showEmptyStatuses = Boolean(data && !hasStatuses && !showDocuments);
+  const shownTasks = showDocuments ? null : viewMode;
   const isOwner = (data?.role ?? "owner") === "owner";
   const memberCount = Math.max((membersQuery.data?.people.length ?? 1) - 1, 0);
 
   useEffect(() => {
+    // The Documents tab has its own titles.
+    if (showDocuments) return;
     const name = data?.name;
     document.title = name ? t("boardPage.documentTitle", { name }) : t("common.appName");
     return () => {
       document.title = t("common.appName");
     };
-  }, [data?.name]);
+  }, [data?.name, showDocuments]);
 
   return (
     <div
@@ -423,8 +475,16 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         boardColor={data?.color}
         boardIcon={data?.icon_name}
         timezone={data?.timezone}
-        viewMode={viewMode}
-        onViewModeChange={(mode) => updatePrefs({ viewMode: mode })}
+        viewMode={showDocuments ? "documents" : viewMode}
+        onViewModeChange={(mode) => {
+          if (mode === "documents") {
+            router.push(boardDocsHref(boardId));
+            return;
+          }
+          updatePrefs({ viewMode: mode });
+          if (showDocuments) router.push(`/boards/${boardId}`);
+        }}
+        isDocumentOpen={docId !== null}
         onQuickAdd={() => setCreateColumnId(data?.columns[0]?.id ?? null)}
         onManageStatuses={() => {
           setStatusTab("active");
@@ -435,6 +495,7 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         memberCount={memberCount}
         quickAddDisabled={!hasStatuses}
       />
+      {showDocuments ? null : (
       <BoardToolbar
         range={pickerRange}
         onRangeChange={(next) => {
@@ -471,10 +532,11 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
           updatePrefs({ rangeMode: "custom", customRange: range, anchorDate: range[0] });
         }}
       />
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
 
-      {data ? (
+      {showDocuments ? null : data ? (
         <BoardSummaryCard
           summary={data.summary}
           dateLabel={dateLabel}
@@ -521,7 +583,7 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         </div>
       ) : null}
 
-      {isLoading && !data ? (
+      {isLoading && !data && !showDocuments ? (
         <div className="mx-auto max-w-[1400px] px-4 py-16 text-center text-[var(--app-text-muted)] sm:px-6">
           {t("boardPage.loading")}
         </div>
@@ -542,16 +604,13 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         />
       ) : null}
 
-      {data && hasStatuses && viewMode === "board" ? (
+      {data && hasStatuses && shownTasks === "board" ? (
         <KanbanBoard
           query={query}
           columns={data.columns}
           tasksByColumn={tasksByColumn}
           onAdd={setCreateColumnId}
-          onOpenDetail={(task, mode = "view") => {
-            setViewingId(task.id);
-            setDetailMode(mode);
-          }}
+          onOpenDetail={openDetail}
           onDelete={(task) =>
             setDeleting({
               id: task.id,
@@ -566,40 +625,34 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         />
       ) : null}
 
-      {data && hasStatuses && viewMode === "table" ? (
+      {data && hasStatuses && shownTasks === "table" ? (
         <div className="min-h-0 flex-1 overflow-auto">
           <TaskTable
             columns={data.columns}
             tasksByColumn={tasksByColumn}
-            onOpenDetail={(task, mode = "view") => {
-              setViewingId(task.id);
-              setDetailMode(mode);
-            }}
+            onOpenDetail={openDetail}
             onMoveStatus={(task, columnId) => void handleMoveStatus(task, columnId)}
           />
         </div>
       ) : null}
 
-      {data && hasStatuses && viewMode === "page" ? (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <TaskPageView
-            columns={data.columns}
-            tasksByColumn={tasksByColumn}
-            people={people}
-            onOpenDetail={(task, mode = "view") => {
-              setViewingId(task.id);
-              setDetailMode(mode);
-            }}
-            onMoveStatus={(task, columnId) => void handleMoveStatus(task, columnId)}
-            onAssign={(task, userIds) => void handleAssign(task, userIds)}
-          />
-        </div>
-      ) : null}
-
-      {data && hasStatuses && viewMode === "progress" ? (
+      {data && hasStatuses && shownTasks === "progress" ? (
         <div className="min-h-0 flex-1 overflow-auto">
           <ProgressView columns={data.columns} tasksByColumn={tasksByColumn} />
         </div>
+      ) : null}
+
+      {/* A document can be shared with someone who cannot open its board. This then opens it
+          on the main Documents page. */}
+      {showDocuments && (data || isLoading || docId) ? (
+        <Suspense fallback={<Loader className="mx-auto my-10" />}>
+          <BoardDocs
+            boardId={boardId}
+            boardName={data?.name}
+            docId={docId}
+            pageId={pageId}
+          />
+        </Suspense>
       ) : null}
       </div>
 
@@ -630,6 +683,7 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         onModeChange={setDetailMode}
         onClose={() => setViewingId(null)}
         onOpenTask={setViewingId}
+        onSwitchView={openTaskPage}
         onSubmit={handleUpdate}
         onUploadFile={async (taskId, file) =>
           uploadAttachment.mutateAsync({ taskId, file })

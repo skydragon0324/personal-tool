@@ -109,7 +109,18 @@ async function readErrorBody(response: Response): Promise<ErrorBody> {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
+/** A full address on the backend, for links and downloads. */
+export function apiUrl(path: string): string {
+  return `${API_BASE_URL}${path}`;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
+  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+}
+
+/** Sends a request, and throws an `ApiError` if it fails. */
+async function send(path: string, init?: RequestInit, retried = false): Promise<Response> {
   const headers = new Headers(init?.headers);
   const isFormData =
     typeof FormData !== "undefined" && init?.body instanceof FormData;
@@ -153,7 +164,7 @@ async function request<T>(path: string, init?: RequestInit, retried = false): Pr
       const token = await fetchCsrfToken();
       const retryHeaders = new Headers(headers);
       retryHeaders.set("X-CSRF-Token", token);
-      return request<T>(path, { ...init, headers: retryHeaders }, true);
+      return send(path, { ...init, headers: retryHeaders }, true);
     }
     throw new ApiError(
       translateServerText("serverErrors", error.code, error.params, error.detail),
@@ -163,11 +174,7 @@ async function request<T>(path: string, init?: RequestInit, retried = false): Pr
     );
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return (await response.json()) as T;
+  return response;
 }
 
 export const apiClient = {
@@ -603,16 +610,78 @@ export const apiClient = {
       { method: "PATCH", body: JSON.stringify(payload) },
     ),
 
-  listDocs: (show: Docs.DocFilter, query: string) => {
+  /** Without `boardId`, the documents of every board. */
+  listDocs: (show: Docs.DocFilter, query: string, boardId: string | null = null) => {
     const search = new URLSearchParams({ show });
     if (query) search.set("query", query);
+    if (boardId) search.set("board_id", boardId);
     return request<Docs.DocSummary[]>(`/api/v1/docs?${search.toString()}`);
   },
 
   getDoc: (docId: string) => request<Docs.DocDetail>(`/api/v1/docs/${docId}`),
 
-  createDoc: (payload: { board_id: string; title: string; first_page_title: string }) =>
+  /** Sending the same `request_id` again returns the document that was created the first time. */
+  createDoc: (payload: {
+    board_id: string;
+    title: string;
+    first_page_title: string;
+    request_id?: string;
+  }) =>
     request<Docs.DocDetail>("/api/v1/docs", { method: "POST", body: JSON.stringify(payload) }),
+
+  updateDocSettings: (docId: string, payload: { is_wiki?: boolean; is_protected?: boolean }) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/settings`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Gives every page of the document this font and text size. */
+  applyDocTypography: (
+    docId: string,
+    payload: { font: Docs.PageFont; size: Docs.PageTextSize },
+  ) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/typography`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Makes a template of the whole document or, with `page_id`, of a page and its subpages. */
+  createDocTemplate: (
+    docId: string,
+    payload: { title: string; board_id: string; page_id?: string },
+  ) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/templates`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  createDocFromTemplate: (
+    templateId: string,
+    payload: { title: string; board_id: string; request_id?: string },
+  ) =>
+    request<Docs.DocDetail>(`/api/v1/doc-templates/${templateId}/docs`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  addPagesFromTemplate: (
+    docId: string,
+    payload: { template_id: string; parent_page_id: string | null },
+  ) =>
+    request<Docs.DocPage>(`/api/v1/docs/${docId}/pages/from-template`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** The text of the exported file. */
+  exportDoc: async (
+    source: { docId: string } | { pageId: string },
+    format: "html" | "markdown",
+  ): Promise<string> => {
+    const path = "docId" in source ? `docs/${source.docId}` : `doc-pages/${source.pageId}`;
+    const response = await send(`/api/v1/${path}/export?format=${format}`);
+    return response.text();
+  },
 
   updateDoc: (docId: string, payload: { title: string }) =>
     request<Docs.DocDetail>(`/api/v1/docs/${docId}`, {
@@ -661,7 +730,20 @@ export const apiClient = {
     });
   },
 
-  createDocPage: (docId: string, payload: { title: string; parent_page_id: string | null }) =>
+  uploadDocFile: (docId: string, file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<Docs.DocAttachment>(`/api/v1/docs/${docId}/files`, { method: "POST", body });
+  },
+
+  createDocPage: (
+    docId: string,
+    payload: {
+      title: string;
+      parent_page_id: string | null;
+      content?: Docs.DocPage["content"];
+    },
+  ) =>
     request<Docs.DocPage>(`/api/v1/docs/${docId}/pages`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -684,6 +766,45 @@ export const apiClient = {
     request<Docs.DocDetail>(`/api/v1/doc-pages/${pageId}/move`, {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+
+  moveDocPageToDoc: (
+    pageId: string,
+    payload: { doc_id: string; parent_page_id: string | null },
+  ) =>
+    request<Docs.DocDetail>(`/api/v1/doc-pages/${pageId}/move-to-doc`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Null removes the icon or cover. Anything left out stays the same. */
+  updateDocPageSettings: (
+    pageId: string,
+    payload: { icon?: string | null; cover?: string | null; style?: Docs.PageStyle },
+  ) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/settings`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  setDocPageProtected: (pageId: string, isProtected: boolean) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/protection`, {
+      method: "PUT",
+      body: JSON.stringify({ is_protected: isProtected }),
+    }),
+
+  createSyncedBlock: (pageId: string, content: NonNullable<Docs.DocPage["content"]>) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/synced-blocks`, {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    }),
+
+  listDocPageTasks: (pageId: string) =>
+    request<Docs.PageTask[]>(`/api/v1/doc-pages/${pageId}/tasks`),
+
+  setDocPageTask: (pageId: string, taskId: string, linked: boolean) =>
+    request<void>(`/api/v1/doc-pages/${pageId}/tasks/${taskId}`, {
+      method: linked ? "PUT" : "DELETE",
     }),
 
   duplicateDocPage: (pageId: string) =>
@@ -713,22 +834,42 @@ export const apiClient = {
 
   createDocComment: (
     pageId: string,
-    payload: { body: string; parent_comment_id: string | null; mention_user_ids: string[] },
+    payload: {
+      body: string;
+      parent_comment_id: string | null;
+      mention_user_ids: string[];
+      /** Only for the first comment of a thread. */
+      anchor?: { start: string; end: string; text: string };
+      assignee_user_id?: string;
+    },
   ) =>
     request<Docs.DocComment>(`/api/v1/doc-pages/${pageId}/comments`, {
       method: "POST",
       body: JSON.stringify(payload),
     }),
 
-  resolveDocComment: (commentId: string, resolved: boolean) =>
+  updateDocComment: (
+    commentId: string,
+    payload: { resolved?: boolean; assignee_user_id?: string | null },
+  ) =>
     request<Docs.DocComment>(`/api/v1/doc-comments/${commentId}`, {
       method: "PATCH",
-      body: JSON.stringify({ resolved }),
+      body: JSON.stringify(payload),
     }),
 
   getTaskReferences: (taskIds: string[]) =>
     request<Docs.TaskReference[]>(
       `/api/v1/task-references?${new URLSearchParams(taskIds.map((id) => ["ids", id])).toString()}`,
+    ),
+
+  getPageReferences: (pageIds: string[]) =>
+    request<Docs.PageReference[]>(
+      `/api/v1/page-references?${new URLSearchParams(pageIds.map((id) => ["ids", id])).toString()}`,
+    ),
+
+  searchDocPages: (query: string) =>
+    request<Docs.PageReference[]>(
+      `/api/v1/page-search?${new URLSearchParams({ query }).toString()}`,
     ),
 
   listTaskDocPages: (taskId: string) =>

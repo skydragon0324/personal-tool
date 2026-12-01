@@ -164,7 +164,6 @@ export function CollapsedSidebarRail() {
     { href: "/calendar", icon: "calendar", label: t("shell.calendar"), section: "calendar" },
     { href: "/reports", icon: "reports", label: t("shell.reports"), section: "reports" },
     { href: "/boards", icon: "boards", label: t("shell.boards"), section: "boards" },
-    { href: "/docs", icon: "docs", label: t("shell.docs"), section: "docs" },
     { href: "/plans", icon: "plans", label: t("shell.plans"), section: "plans" },
     { href: "/notepad", icon: "notepad", label: t("shell.notepad"), section: "notepad" },
     { href: "/schedule", icon: "schedule", label: t("shell.schedule"), section: "schedule" },

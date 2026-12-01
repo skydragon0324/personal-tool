@@ -1,4 +1,5 @@
 import { Button, Group, Loader, Modal, Select, Stack, Text, TextInput } from "@mantine/core";
+import { useDebouncedValue } from "@mantine/hooks";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
@@ -17,6 +18,8 @@ import { todayISO } from "@/lib/dates";
 import { notifyApiError, notifySuccess } from "@/lib/notify";
 
 import { taskFromText } from "../utils/doc-content";
+import { usePageSearch } from "../hooks/use-docs";
+import type { PageReference } from "../types";
 import { useBoardChoice } from "./doc-dialogs";
 
 /** Finds an existing task, among those the user can open. */
@@ -71,6 +74,73 @@ export function TaskPickerModal({
                 <span className="block break-words text-sm font-medium">{task.label}</span>
                 <span className="block truncate text-xs text-[var(--app-text-muted)]">
                   {task.board_name}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Stack>
+    </Modal>
+  );
+}
+
+/** Finds a page, among those the user can open. It starts with the latest edited ones. */
+export function PagePickerModal({
+  opened,
+  onClose,
+  onPick,
+}: {
+  opened: boolean;
+  onClose: () => void;
+  onPick: (page: PageReference) => void;
+}) {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (opened) setText("");
+  }, [opened]);
+  const [query] = useDebouncedValue(text.trim(), 200);
+  const search = usePageSearch(query, opened);
+  const pages = search.data ?? [];
+
+  return (
+    <Modal opened={opened} onClose={onClose} title={t("docEditor.linkPage")} radius="lg">
+      <Stack gap="sm">
+        <TextInput
+          type="search"
+          label={t("docEditor.findPage")}
+          value={text}
+          onChange={(event) => setText(event.currentTarget.value)}
+          maxLength={100}
+          data-autofocus
+        />
+        {search.isLoading ? <Loader size="sm" /> : null}
+        {search.isError ? (
+          <Group gap="xs" role="alert">
+            <Text size="sm">{t("docEditor.couldNotSearchPages")}</Text>
+            <Button size="compact-xs" variant="light" onClick={() => void search.refetch()}>
+              {t("common.retry")}
+            </Button>
+          </Group>
+        ) : null}
+        {search.isSuccess && !pages.length ? (
+          <Text size="sm" c="dimmed">
+            {t("docEditor.noPagesFound")}
+          </Text>
+        ) : null}
+        <ul className="m-0 list-none p-0">
+          {pages.map((page) => (
+            <li key={page.id}>
+              <button
+                type="button"
+                className="w-full rounded-md px-2 py-2 text-left hover:bg-[var(--app-surface-muted)]"
+                onClick={() => onPick(page)}
+              >
+                <span className="block break-words text-sm font-medium">
+                  {page.icon ? `${page.icon} ` : ""}
+                  {page.title}
+                </span>
+                <span className="block truncate text-xs text-[var(--app-text-muted)]">
+                  {page.doc_title}
                 </span>
               </button>
             </li>

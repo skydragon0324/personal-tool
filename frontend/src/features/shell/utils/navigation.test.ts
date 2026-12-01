@@ -29,6 +29,10 @@ describe("application navigation", () => {
     expect(isBoardDetailPath("/boards")).toBe(false);
     expect(isBoardDetailPath("/boards/abc")).toBe(true);
     expect(boardIdFromPath("/boards/abc")).toBe("abc");
+    expect(boardIdFromPath("/boards/abc/documents")).toBe("abc");
+    expect(boardIdFromPath("/boards/abc/documents/def/pages/ghi")).toBe("abc");
+    expect(boardIdFromPath("/boards/abc/documentsx")).toBeUndefined();
+    expect(boardIdFromPath("/boards/abc/other")).toBeUndefined();
     expect(boardIdFromPath("/boards")).toBeUndefined();
     expect(sectionFromPath("/boards/abc")).toBe("boards");
     expect(isBoardsPath("/boards/abc")).toBe(true);

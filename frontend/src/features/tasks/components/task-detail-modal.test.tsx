@@ -2,12 +2,13 @@ import { MantineProvider } from "@mantine/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 
 import type { TaskDetail } from "@/features/board/types";
 import type { TaskHistoryEntry } from "@/features/tasks/types";
+import { readTaskViewStyle, writeTaskViewStyle } from "@/lib/task-view-style";
 
-import { TaskDetailModal } from "./task-detail-modal";
+import { TaskDetailView } from "./task-detail-modal";
 
 const TASK: TaskDetail = {
   id: "task-1",
@@ -54,7 +55,7 @@ jest.mock("./task-form", () => ({
     ),
 }));
 
-function renderModal(props: Partial<Parameters<typeof TaskDetailModal>[0]> = {}) {
+function renderModal(props: Partial<Parameters<typeof TaskDetailView>[0]> = {}) {
   const onModeChange = jest.fn();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -64,7 +65,8 @@ function renderModal(props: Partial<Parameters<typeof TaskDetailModal>[0]> = {})
       createElement(
       MantineProvider,
       { env: "test" },
-      createElement(TaskDetailModal, {
+      createElement(TaskDetailView, {
+        layout: "modal",
         taskId: current.id,
         mode: "edit",
         boardId: "board-1",
@@ -158,6 +160,54 @@ describe("TaskDetailModal", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "two.png" })).not.toBeInTheDocument());
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Design the database" })).toBeInTheDocument();
+  });
+
+  it("can switch to a page, and remembers the choice", async () => {
+    window.localStorage.clear();
+    const onSwitchView = jest.fn();
+    renderModal({ mode: "view", onSwitchView });
+    expect(screen.getByRole("dialog", { name: "Task details" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Modal" })).toBeChecked();
+    // Beside the dialog's title, not above the task's.
+    const header = screen.getByRole("heading", { name: "Task details" }).parentElement!;
+    expect(header).toContainElement(screen.getByRole("radiogroup", { name: "View style" }));
+    expect(header).not.toContainElement(screen.getByRole("heading", { name: "Design the database" }));
+
+    await userEvent.click(screen.getByRole("radio", { name: "Page" }));
+    expect(onSwitchView).toHaveBeenCalledWith("task-1");
+    expect(readTaskViewStyle()).toBe("page");
+  });
+
+  it("shows the same details as a page, and can switch back to a modal", async () => {
+    writeTaskViewStyle("page");
+    const onSwitchView = jest.fn();
+    const pageHeader = (viewSwitch: ReactNode) => createElement("div", { "data-testid": "page-header" }, viewSwitch);
+    renderModal({ layout: "page", mode: "view", onSwitchView, pageHeader });
+    expect(screen.getByTestId("page-header")).toContainElement(screen.getByRole("radio", { name: "Modal" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Design the database" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "History" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("radio", { name: "Modal" }));
+    expect(onSwitchView).toHaveBeenCalledWith("task-1");
+    expect(readTaskViewStyle()).toBe("modal");
+  });
+
+  it("asks about unsaved edits before switching, and reports them as discarded first", async () => {
+    window.localStorage.clear();
+    const calls: string[] = [];
+    const onDirtyChange = (dirty: boolean) => void calls.push(dirty ? "unsaved" : "clean");
+    renderModal({ onSwitchView: () => void calls.push("switched"), onDirtyChange });
+    await userEvent.click(screen.getByRole("button", { name: "Edit title" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Page" }));
+    expect(calls.at(-1)).toBe("unsaved");
+    expect(readTaskViewStyle()).toBe("modal");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    // Otherwise, the page would stop itself from leaving.
+    expect(calls.slice(calls.indexOf("switched") - 1)).toEqual(["clean", "switched"]);
+    expect(readTaskViewStyle()).toBe("page");
   });
 
   it("shows a sub-task with a button back to its parent", async () => {

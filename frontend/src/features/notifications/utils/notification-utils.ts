@@ -1,6 +1,7 @@
 import { dateLocale, getLanguage, t, translateServerText } from "@/i18n";
 import { docHref, pageHref } from "@/features/docs/utils/page-tree";
 import { formatDisplayDate } from "@/lib/dates";
+import { taskHref } from "@/lib/task-view-style";
 
 import type { AppNotification } from "../types";
 
@@ -77,7 +78,7 @@ export function takeUnannounced(
 
 export function notificationHref(item: AppNotification): string {
   if (item.board_id && item.task_id) {
-    return `/boards/${item.board_id}?task=${item.task_id}`;
+    return taskHref(item.board_id, item.task_id);
   }
   if (item.doc_id) return item.doc_page_id ? pageHref(item.doc_id, item.doc_page_id) : docHref(item.doc_id);
   if (item.kind === "board_shared" && item.board_id) return `/boards/${item.board_id}`;

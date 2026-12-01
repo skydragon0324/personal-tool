@@ -37,6 +37,7 @@ from app.schemas.board import (
     BoardUpdate,
     BoardView,
 )
+from app.services.doc_file_service import keep_files_used_elsewhere
 from app.services.ownership import board_access, get_board_for_user, get_column_for_user
 from app.services.storage import get_storage
 from app.services.task_serializers import to_summary
@@ -605,6 +606,7 @@ def delete_board(db: Session, user_id: uuid.UUID, board_id: uuid.UUID) -> None:
             .where(BoardColumn.board_id == board.id)
         ).all()
     )
+    keep_files_used_elsewhere(db, board.id)
     storage_keys += db.scalars(
         select(DocAttachment.storage_key)
         .join(Doc, Doc.id == DocAttachment.doc_id)

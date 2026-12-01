@@ -71,7 +71,6 @@ Other known risks:
 | Recommendation | Benefit | Complexity | Risk | Priority | Source |
 |---|---|---|---|---|---|
 | **Fast updates while developing (done).** Vite shows most changes without reloading the page. The speed difference was not measured. | Quicker feedback for developers | – | – | Done | React tools |
-| **Fix the test database setting in `backend/.env.example`.** Its second `DATABASE_URL` should be `TEST_DATABASE_URL`. | New developers can run the backend tests | Small | Low | **P1** | Backend |
 | **Add one command that runs all the checks.** | Fewer missed checks | Small | Low | P2 | Operations |
 | **Use one line-ending style** with a `.gitattributes` file. | Fewer Git changes that only affect line endings | Small | Low | P3 | Operations |
 
@@ -166,6 +165,7 @@ Generated types do not check data while the app is running. OpenAPI also does no
 | Recommendation | Benefit | Complexity | Risk | Priority | Source |
 |---|---|---|---|---|---|
 | **Use Dependabot or Renovate** for npm and Python packages. Use small groups, run all checks and have a person review each update. With Node.js 20.9.0, use `npm ci` and keep the engine check on. | Security fixes are noticed sooner | Small | Medium | P2 | Operations |
+| **Read the changes before updating `@file-viewer/doc`,** which reads old Word (`.doc`) files in the browser. It is a young project with one maintainer and frequent releases. Version 3.3.4 was reviewed: only its viewer can use the network, and the build leaves the viewer out. Check both again after an update. | Less risk from a package that reads files from other people | Small | Low | P2 | Document import |
 | **Review the pinned versions regularly.** `markdown-it` and `typescript-eslint` are kept on older versions because their newer versions bring in packages that do not accept 20.9.0. | Pins are removed when they are no longer needed | Small | Low | P2 | Node.js and React tools |
 
 ## 16. CI/CD

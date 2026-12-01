@@ -10,6 +10,7 @@ import { statusHeaderClass } from "@/features/board/utils/status-colors";
 import { PriorityBadge } from "@/features/tasks/components/priority-badge";
 import { apiClient } from "@/lib/api-client";
 import { formatDisplayDate, todayISO } from "@/lib/dates";
+import { taskHref } from "@/lib/task-view-style";
 
 import { dashboardKeys } from "../hooks/use-dashboard";
 import { isMyTask } from "../utils/my-tasks";
@@ -221,7 +222,7 @@ export function TaskOverview({ mineOnly = false }: { mineOnly?: boolean }) {
                   key={row.id}
                   row={row}
                   today={today}
-                  onOpen={() => router.push(`/boards/${row.board_id}?task=${row.id}`)}
+                  onOpen={() => router.push(taskHref(row.board_id, row.id))}
                 />
               ))}
             </Table.Tbody>

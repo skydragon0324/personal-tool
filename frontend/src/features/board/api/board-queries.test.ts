@@ -38,6 +38,12 @@ describe("applyDetailToView", () => {
     expect(next.columns[0].tasks.map((task) => task.id)).toEqual(["task-1"]);
   });
 
+  it("keeps the assignees, so assignee filters still match", () => {
+    const ann = { id: "ann", display_name: "Ann", login_id: "ann" };
+    const next = applyDetailToView(view(), detail({ assignees: [ann] }));
+    expect(next.columns[0].tasks[0].assignees).toEqual([ann]);
+  });
+
   it("never puts a sub-task on the board", () => {
     const before = view();
     const next = applyDetailToView(before, detail({ parent: { id: "parent-1", title: "Parent" } }));

@@ -13,7 +13,7 @@ import Image from "@tiptap/extension-image";
 import { Color } from "@tiptap/extension-color";
 import Highlight from "@tiptap/extension-highlight";
 import TextAlign from "@tiptap/extension-text-align";
-import { Extension, type Extensions } from "@tiptap/core";
+import { Extension } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { Editor } from "@tiptap/react";
@@ -89,10 +89,6 @@ const TaskImage = Image.extend({
 });
 
 interface TaskRichTextEditorProps {
-  /** Added to the standard ones. Always pass the same list: a new one restarts the editor. */
-  extraExtensions?: Extensions;
-  /** When false, the content can only be read and there is no toolbar. */
-  editable?: boolean;
   value: TiptapJSON | null;
   onChange: (value: TiptapJSON) => void;
   placeholder?: string;
@@ -128,11 +124,7 @@ export function imageFilesFrom(data: DataTransfer | null | undefined): File[] {
   return Array.from(data?.files ?? []).filter((file) => file.type.startsWith("image/"));
 }
 
-const NO_EXTENSIONS: Extensions = [];
-
 export function TaskRichTextEditor({
-  extraExtensions = NO_EXTENSIONS,
-  editable = true,
   value,
   onChange,
   placeholder = t("editor.placeholder"),
@@ -162,14 +154,12 @@ export function TaskRichTextEditor({
       TaskList,
       TaskItem.configure({ nested: true }),
       TaskImage.configure({ inline: false, allowBase64: false }),
-      ...extraExtensions,
     ],
-    [placeholder, extraExtensions],
+    [placeholder],
   );
 
   const editor = useEditor({
     extensions,
-    editable,
     content: value ?? { type: "doc", content: [{ type: "paragraph" }] },
     onUpdate: ({ editor: current }) => {
       if (current.isDestroyed) return;
@@ -201,11 +191,6 @@ export function TaskRichTextEditor({
       },
     },
   });
-
-  useEffect(() => {
-    // `false`: this is not a change to the text, so it must not call onChange.
-    if (editor && !editor.isDestroyed) editor.setEditable(editable, false);
-  }, [editor, editable]);
 
   useEffect(() => {
     onEditorReady?.(editor ?? null);
@@ -240,7 +225,6 @@ export function TaskRichTextEditor({
   return (
     // task-content-editor: images in the text show as thumbnails (see globals.css).
     <RichTextEditor editor={editor} labels={editorLabels()} className="task-content-editor">
-      {editable ? (
       <RichTextEditor.Toolbar sticky stickyOffset={0} className="flex flex-wrap gap-y-1">
         <RichTextEditor.ControlsGroup>
           <RichTextEditor.Undo />
@@ -352,7 +336,6 @@ export function TaskRichTextEditor({
           </Group>
         ) : null}
       </RichTextEditor.Toolbar>
-      ) : null}
 
       <RichTextEditor.Content mih={220} />
     </RichTextEditor>

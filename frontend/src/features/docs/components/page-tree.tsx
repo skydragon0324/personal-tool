@@ -1,16 +1,19 @@
-import { ActionIcon, Menu } from "@mantine/core";
-import { useEffect, useMemo, useState } from "react";
+import { ActionIcon, Button, Menu } from "@mantine/core";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import Link from "@/components/link";
-import { DotsIcon } from "@/features/board/components/board-ui-icons";
+import { ChevronRightIcon, DotsIcon } from "@/features/board/components/board-ui-icons";
 import { t } from "@/i18n";
 import { useRouter } from "@/lib/navigation";
 import { ApiError, apiClient } from "@/lib/api-client";
-import { notifyApiError, notifyConflict } from "@/lib/notify";
+import { notifyApiError, notifyConflict, notifySuccess } from "@/lib/notify";
 
+import { runExport, useImport } from "../hooks/use-doc-files";
+import { useDocsBase } from "../hooks/use-docs-base";
 import { useDocMutations, useStoreSavedPage } from "../hooks/use-docs";
 import { canEdit, type DocDetail, type DocPageSummary } from "../types";
-import { findSession } from "../utils/page-session";
+import { IMPORT_TYPES } from "../utils/doc-import";
+import { findSession } from "../utils/live-session";
 import {
   ancestorIds,
   buildPageTree,
@@ -20,8 +23,16 @@ import {
   subtreeIds,
   type PageNode,
 } from "../utils/page-tree";
-import { copyLink, saveBefore } from "./doc-actions";
-import { DeletePageModal, MovePageModal, TitleModal } from "./doc-dialogs";
+import { copyLink, ExportItems, saveBefore } from "./doc-actions";
+import { FileIcon } from "./doc-icons";
+import {
+  AddTemplateModal,
+  DeletePageModal,
+  MovePageModal,
+  MoveToDocModal,
+  SaveTemplateModal,
+  TitleModal,
+} from "./doc-dialogs";
 
 interface PageTreeProps {
   doc: DocDetail;
@@ -33,14 +44,32 @@ interface PageTreeProps {
 /** A document's pages, with everything you can do to them. */
 export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
   const router = useRouter();
-  const { addPage, duplicatePage, movePage, deletePage, refresh } = useDocMutations();
+  const base = useDocsBase();
+  const {
+    addPage,
+    addFromTemplate,
+    duplicatePage,
+    movePage,
+    movePageToDoc,
+    setPageProtected,
+    saveTemplate,
+    deletePage,
+    refresh,
+  } = useDocMutations();
+  const { importing, importPage } = useImport();
+  const importInput = useRef<HTMLInputElement>(null);
+  /** The page that an imported file or a template is added below. Null is the top level. */
+  const addTo = useRef<string | null>(null);
+  const [addingTemplate, setAddingTemplate] = useState(false);
+  const [movingToDoc, setMovingToDoc] = useState<DocPageSummary | null>(null);
+  const [template, setTemplate] = useState<DocPageSummary | null>(null);
   const storeSavedPage = useStoreSavedPage();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [renaming, setRenaming] = useState<DocPageSummary | null>(null);
   const [savingName, setSavingName] = useState(false);
   const [moving, setMoving] = useState<DocPageSummary | null>(null);
   const [deleting, setDeleting] = useState<DocPageSummary | null>(null);
-  const editable = canEdit(doc.role) && doc.archived_at === null;
+  const editable = canEdit(doc.role) && doc.archived_at === null && !doc.is_protected;
   const tree = useMemo(() => buildPageTree(doc.pages), [doc.pages]);
 
   function expand(ids: string[]) {
@@ -59,7 +88,7 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
 
   function open(pageId: string) {
     onNavigate?.();
-    router.push(pageHref(doc.id, pageId));
+    router.push(pageHref(doc.id, pageId, base));
   }
 
   function add(parentId: string | null) {
@@ -76,18 +105,13 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
   }
 
   async function rename(page: DocPageSummary, title: string) {
-    const session = findSession(page.id);
-    if (session) {
-      // The page is open or has unsaved edits, so the new title is saved with them.
-      session.edit({ title });
-      setRenaming(null);
-      void session.flush();
-      return;
-    }
     setSavingName(true);
     try {
+      // If the page is open, its unsaved edits change its version.
+      await findSession(page.id)?.flush();
+      const { version } = await apiClient.getDocPage(page.id);
       storeSavedPage(
-        await apiClient.updateDocPage(page.id, { expected_version: page.version, title }),
+        await apiClient.updateDocPage(page.id, { expected_version: version, title }),
       );
       setRenaming(null);
     } catch (error) {
@@ -100,6 +124,33 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
     } finally {
       setSavingName(false);
     }
+  }
+
+  function choose(parentId: string | null, what: "file" | "template") {
+    addTo.current = parentId;
+    if (what === "file") importInput.current?.click();
+    else setAddingTemplate(true);
+  }
+
+  async function importFile(file: File | undefined) {
+    const parentId = addTo.current;
+    const page = file && (await importPage(doc.id, parentId, file));
+    if (!page) return;
+    if (parentId) expand([parentId]);
+    open(page.id);
+  }
+
+  async function protect(page: DocPageSummary) {
+    // Once it is protected, its edits can no longer be saved.
+    if (!page.is_protected && !(await saveBefore([page.id]))) return;
+    setPageProtected.mutate(
+      { pageId: page.id, isProtected: !page.is_protected },
+      { onError: (error) => notifyApiError(error, t("docs.couldNotUpdate")) },
+    );
+  }
+
+  async function startSavingTemplate(page: DocPageSummary) {
+    if (await saveBefore([...subtreeIds(doc.pages, page.id)])) setTemplate(page);
   }
 
   async function duplicate(page: DocPageSummary) {
@@ -132,7 +183,9 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
           // There is nothing left to save these pages' edits to.
           removed.forEach((id) => findSession(id)?.discard());
           setDeleting(null);
-          if (currentPageId && removed.has(currentPageId)) router.replace(docHref(doc.id));
+          if (currentPageId && removed.has(currentPageId)) {
+            router.replace(docHref(doc.id, base));
+          }
         },
         onError: (error) => notifyApiError(error, t("docs.couldNotDelete")),
       },
@@ -170,31 +223,43 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
               }
               className="flex h-8 w-6 shrink-0 items-center justify-center text-[var(--app-text-muted)]"
             >
-              <span aria-hidden className={`transition-transform ${isCollapsed ? "" : "rotate-90"}`}>
-                ›
-              </span>
+              <ChevronRightIcon
+                size={14}
+                className={`transition-transform ${isCollapsed ? "" : "rotate-90"}`}
+              />
             </button>
           ) : (
-            <span className="w-6 shrink-0" />
+            <span className="w-4 shrink-0" />
+          )}
+          {page.icon ? null : (
+            <FileIcon size={15} className="shrink-0 text-[var(--app-text-muted)]" />
           )}
           <Link
-            href={pageHref(doc.id, page.id)}
+            href={pageHref(doc.id, page.id, base)}
             aria-current={current ? "page" : undefined}
             onClick={onNavigate}
             title={page.title}
-            className={`min-w-0 flex-1 truncate py-1.5 text-sm ${
+            className={`min-w-0 flex-1 truncate py-1.5 pl-1 text-sm ${
               current ? "font-semibold text-[var(--app-primary)]" : "text-[var(--app-text)]"
             }`}
           >
+            {page.icon ? `${page.icon} ` : ""}
             {page.title}
+            {page.is_protected ? (
+              <span role="img" aria-label={t("docs.pageProtected")}>
+                {" "}
+                🔒
+              </span>
+            ) : null}
           </Link>
-          <Menu shadow="md" position="bottom-end" withinPortal>
+          <Menu shadow="md" position="bottom-end" withinPortal returnFocus>
             <Menu.Target>
               <ActionIcon
                 variant="subtle"
                 color="gray"
                 size="sm"
-                aria-label={t("docs.menuFor", { title: page.title })}
+                // The document can have the same title.
+                aria-label={t("docs.pageMenuFor", { title: page.title })}
               >
                 <DotsIcon size={15} />
               </ActionIcon>
@@ -203,7 +268,16 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
               {editable ? (
                 <>
                   <Menu.Item onClick={() => add(page.id)}>{t("docs.addSubpage")}</Menu.Item>
-                  <Menu.Item onClick={() => setRenaming(page)}>{t("status.rename")}</Menu.Item>
+                  <Menu.Item onClick={() => choose(page.id, "template")}>
+                    {t("docs.subpageFromTemplate")}
+                  </Menu.Item>
+                  <Menu.Item onClick={() => choose(page.id, "file")}>
+                    {t("docs.importSubpage")}
+                  </Menu.Item>
+                  <Menu.Divider />
+                  <Menu.Item disabled={page.is_protected} onClick={() => setRenaming(page)}>
+                    {t("status.rename")}
+                  </Menu.Item>
                   <Menu.Item onClick={() => void duplicate(page)}>
                     {children.length ? t("docs.duplicateWithSubpages") : t("task.duplicate")}
                   </Menu.Item>
@@ -212,6 +286,19 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
               <Menu.Item onClick={() => void copyLink(pageHref(doc.id, page.id))}>
                 {t("docs.copyLink")}
               </Menu.Item>
+              <Menu.Item onClick={() => void startSavingTemplate(page)}>
+                {t("docs.saveTemplate")}
+              </Menu.Item>
+              {doc.role === "manage" && doc.archived_at === null && !doc.is_protected ? (
+                <Menu.Item onClick={() => void protect(page)}>
+                  {page.is_protected ? t("docs.unprotectPage") : t("docs.protectPage")}
+                </Menu.Item>
+              ) : null}
+              <ExportItems
+                onExport={(format) =>
+                  void runExport({ pageId: page.id }, format, page.title, [page.id])
+                }
+              />
               {editable ? (
                 <>
                   <Menu.Divider />
@@ -228,10 +315,16 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
                     {t("docs.moveDown")}
                   </Menu.Item>
                   <Menu.Item onClick={() => setMoving(page)}>{t("docs.moveTo")}</Menu.Item>
+                  <Menu.Item
+                    disabled={doc.pages.length <= 1}
+                    onClick={() => setMovingToDoc(page)}
+                  >
+                    {t("docs.moveToDoc")}
+                  </Menu.Item>
                   <Menu.Divider />
                   <Menu.Item
                     color="red"
-                    disabled={doc.pages.length <= 1}
+                    disabled={doc.pages.length <= 1 || page.is_protected}
                     onClick={() => setDeleting(page)}
                   >
                     {t("common.delete")}
@@ -261,6 +354,38 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
           + {t("docs.addPage")}
         </button>
       ) : null}
+      {editable ? (
+        <div className="flex flex-wrap gap-1">
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            onClick={() => choose(null, "template")}
+          >
+            {t("docs.addFromTemplate")}
+          </Button>
+          <Button
+            size="compact-xs"
+            variant="subtle"
+            color="gray"
+            loading={importing}
+            onClick={() => choose(null, "file")}
+          >
+            {t("docs.importPage")}
+          </Button>
+        </div>
+      ) : null}
+      <input
+        ref={importInput}
+        type="file"
+        hidden
+        accept={IMPORT_TYPES}
+        onChange={(event) => {
+          void importFile(event.currentTarget.files?.[0]);
+          // So the same file can be chosen again.
+          event.currentTarget.value = "";
+        }}
+      />
 
       <TitleModal
         opened={renaming !== null}
@@ -278,6 +403,67 @@ export function PageTree({ doc, currentPageId, onNavigate }: PageTreeProps) {
         submitting={movePage.isPending}
         onClose={() => setMoving(null)}
         onSubmit={(parentId, position) => moving && move(moving.id, parentId, position)}
+      />
+      <AddTemplateModal
+        opened={addingTemplate}
+        submitting={addFromTemplate.isPending}
+        onClose={() => setAddingTemplate(false)}
+        onSubmit={(templateId) => {
+          const parentId = addTo.current;
+          addFromTemplate.mutate(
+            { docId: doc.id, templateId, parentId },
+            {
+              onSuccess: (page) => {
+                setAddingTemplate(false);
+                if (parentId) expand([parentId]);
+                open(page.id);
+              },
+              onError: (error) => notifyApiError(error, t("docs.couldNotAddPage")),
+            },
+          );
+        }}
+      />
+      <SaveTemplateModal
+        source={template && { title: template.title, boardId: doc.board_id, kind: "page" }}
+        submitting={saveTemplate.isPending}
+        onClose={() => setTemplate(null)}
+        onSubmit={(title, boardId) =>
+          template &&
+          saveTemplate.mutate(
+            { docId: doc.id, title, board_id: boardId, page_id: template.id },
+            {
+              onSuccess: () => {
+                setTemplate(null);
+                notifySuccess(t("docs.templateSaved", { title }));
+              },
+              onError: (error) => notifyApiError(error, t("docs.couldNotSaveTemplate")),
+            },
+          )
+        }
+      />
+      <MoveToDocModal
+        page={movingToDoc}
+        docId={doc.id}
+        submitting={movePageToDoc.isPending}
+        onClose={() => setMovingToDoc(null)}
+        onSubmit={(targetId) => {
+          if (!movingToDoc) return;
+          const moved = subtreeIds(doc.pages, movingToDoc.id);
+          movePageToDoc.mutate(
+            { pageId: movingToDoc.id, docId: targetId, parentId: null },
+            {
+              onSuccess: (target) => {
+                setMovingToDoc(null);
+                notifySuccess(t("docs.movedToDoc", { title: target.title }));
+                // Stay on the open page if it was moved too.
+                if (currentPageId && moved.has(currentPageId)) {
+                  router.replace(pageHref(target.id, currentPageId, base));
+                }
+              },
+              onError: (error) => notifyApiError(error, t("docs.couldNotMove")),
+            },
+          );
+        }}
       />
       <DeletePageModal
         page={deleting}

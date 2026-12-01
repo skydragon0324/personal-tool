@@ -232,6 +232,130 @@ def test_documents_on_archived_boards_are_hidden(client: TestClient) -> None:
     assert [item["id"] for item in _ok(client.get(f"{API}/docs"))] == [doc["id"]]
 
 
+def test_a_board_only_lists_its_own_documents_for_everyone_on_it(people: People) -> None:
+    owner, member = people.owner, people.member
+    alpha = people.board_id
+    beta = _ok(owner.post(f"{API}/boards", json={"name": "Beta"}), 201)["id"]
+    notes = _doc(owner, alpha, "Alpha release notes")
+    by_member = _doc(member, alpha, "Alpha from a teammate")
+    decisions = _doc(owner, beta, "Beta decisions")
+
+    def titles(client: TestClient, board_id: str | None, **params: str) -> list[str]:
+        params = {**params, **({"board_id": board_id} if board_id else {})}
+        # Sorted, because here every document has the same time.
+        return sorted(item["title"] for item in _ok(client.get(f"{API}/docs", params=params)))
+
+    for client in (owner, member):
+        assert titles(client, alpha) == ["Alpha from a teammate", "Alpha release notes"]
+    assert titles(owner, beta) == ["Beta decisions"]
+    assert titles(owner, None) == [
+        "Alpha from a teammate",
+        "Alpha release notes",
+        "Beta decisions",
+    ]
+    assert titles(owner, beta, query="release") == []
+    assert titles(owner, alpha, query="release") == ["Alpha release notes"]
+    assert titles(owner, beta, show="favorites") == []
+
+    # It is the same document everywhere, with the same content.
+    page = notes["pages"][0]
+    _ok(
+        member.patch(
+            f"{API}/doc-pages/{page['id']}",
+            json={"expected_version": 1, "content": _text("Edited from the board")},
+        )
+    )
+    assert titles(owner, None, query="edited from the board") == ["Alpha release notes"]
+    assert titles(owner, alpha, query="edited from the board") == ["Alpha release notes"]
+    assert titles(owner, beta, query="edited from the board") == []
+
+    # Filters also stay on the board.
+    for doc, board_id in ((by_member, alpha), (decisions, beta)):
+        _ok(owner.post(f"{API}/docs/{doc['id']}/archive"))
+        assert titles(owner, board_id, show="archived") == [doc["title"]]
+    copied = owner.post(f"{API}/docs/{notes['id']}/duplicate", json={"board_id": beta})
+    assert _ok(copied, 201)["board_id"] == beta
+    assert titles(owner, beta) == ["Alpha release notes (copy)"]
+    assert titles(owner, alpha) == ["Alpha release notes"]
+
+
+def test_a_board_needs_its_own_access(people: People) -> None:
+    owner, member, outsider = people.owner, people.member, people.outsider
+    doc = _doc(owner, people.board_id, "Shared by itself")
+    _doc(owner, people.board_id, "Not shared")
+    missing = str(uuid.uuid4())
+
+    def refused(client: TestClient, board_id: str) -> None:
+        for response in (
+            client.get(f"{API}/docs?board_id={board_id}"),
+            client.post(f"{API}/docs", json={"board_id": board_id, "title": "Mine"}),
+        ):
+            assert (response.status_code, response.json()["code"]) == (404, "board_not_found")
+
+    refused(outsider, people.board_id)
+    refused(outsider, missing)
+    assert owner.get(f"{API}/docs?board_id=nope").status_code == 422
+    assert owner.post(f"{API}/docs", json={"title": "No board"}).status_code == 422
+
+    # Someone who may only read one document can open it, but not its board's list, and they cannot
+    # add a document there.
+    share = {"login_id": "outsider", "role": "view"}
+    _ok(owner.put(f"{API}/docs/{doc['id']}/shares", json=share))
+    assert _ok(outsider.get(f"{API}/docs/{doc['id']}"))["board_id"] is None
+    assert [item["title"] for item in _ok(outsider.get(f"{API}/docs"))] == ["Shared by itself"]
+    refused(outsider, people.board_id)
+
+    # Access ends with membership.
+    assert len(_ok(member.get(f"{API}/docs?board_id={people.board_id}"))) == 2
+    _ok(owner.delete(f"{API}/boards/{people.board_id}/members/{people.member_id}"), 204)
+    refused(member, people.board_id)
+
+
+def test_an_archived_board_still_lists_its_documents(client: TestClient) -> None:
+    board = _ok(client.post(f"{API}/boards", json={"name": "Old"}), 201)
+    doc = _doc(client, board["id"])
+    _ok(client.post(f"{API}/boards/{board['id']}/archive"))
+    listed = _ok(client.get(f"{API}/docs?board_id={board['id']}"))
+    assert [item["id"] for item in listed] == [doc["id"]]
+    assert _ok(client.get(f"{API}/docs")) == []
+
+
+def test_sending_a_request_again_does_not_create_a_second_document(people: People) -> None:
+    owner, member = people.owner, people.member
+    other_board = _ok(owner.post(f"{API}/boards", json={"name": "Beta"}), 201)["id"]
+    request = {
+        "board_id": people.board_id,
+        "title": "Only once",
+        "request_id": str(uuid.uuid4()),
+    }
+    first = _ok(owner.post(f"{API}/docs", json=request), 201)
+    again = _ok(owner.post(f"{API}/docs", json=request), 201)
+    assert (again["id"], again["pages"]) == (first["id"], first["pages"])
+    for change in ({"title": "Other title"}, {"board_id": other_board}):
+        refused = owner.post(f"{API}/docs", json={**request, **change})
+        assert (refused.status_code, refused.json()["code"]) == (409, "doc_already_created")
+    assert len(_ok(owner.get(f"{API}/docs"))) == 1
+
+    # The same id from someone else has nothing to do with it. Nor does a new one, or none.
+    assert _ok(member.post(f"{API}/docs", json=request), 201)["id"] != first["id"]
+    for request_id in (str(uuid.uuid4()), None):
+        _ok(owner.post(f"{API}/docs", json={**request, "request_id": request_id}), 201)
+    assert len(_ok(owner.get(f"{API}/docs"))) == 4
+
+    template = _ok(
+        owner.post(
+            f"{API}/docs/{first['id']}/templates",
+            json={"title": "Template", "board_id": people.board_id},
+        ),
+        201,
+    )
+    request = {"board_id": other_board, "title": "Copy", "request_id": str(uuid.uuid4())}
+    url = f"{API}/doc-templates/{template['id']}/docs"
+    copies = {_ok(owner.post(url, json=request), 201)["id"] for _ in range(2)}
+    assert len(copies) == 1
+    assert len(_ok(owner.get(f"{API}/docs?board_id={other_board}"))) == 1
+
+
 # Pages
 
 
@@ -608,6 +732,7 @@ def test_tasks_and_pages_link_both_ways_and_stay_current(people: People, db: Ses
             "page_title": "Untitled page",
             "doc_id": doc["id"],
             "doc_title": "Handbook",
+            "linked": False,
         }
     ]
     assert references(people.member)[0]["title"] == "Order paper"

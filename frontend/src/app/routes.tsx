@@ -19,11 +19,17 @@ const workspacePages: Record<string, () => Promise<PageModule>> = {
   schedule: () => import("@/pages/schedule"),
   plans: () => import("@/pages/plans/index"),
   "plans/:planId": () => import("@/pages/plans/plan"),
+  // Routes next to each other with the same page keep it open when moving between them. So the
+  // list of documents, and a board around it, stay as they are.
   docs: () => import("@/pages/docs/index"),
-  "docs/:docId": () => import("@/pages/docs/doc"),
-  "docs/:docId/pages/:pageId": () => import("@/pages/docs/doc"),
+  "docs/:docId": () => import("@/pages/docs/index"),
+  "docs/:docId/pages/:pageId": () => import("@/pages/docs/index"),
+  "tasks/:taskId": () => import("@/pages/tasks/task"),
   boards: () => import("@/pages/boards/index"),
   "boards/:boardId": () => import("@/pages/boards/board"),
+  "boards/:boardId/documents": () => import("@/pages/boards/board"),
+  "boards/:boardId/documents/:docId": () => import("@/pages/boards/board"),
+  "boards/:boardId/documents/:docId/pages/:pageId": () => import("@/pages/boards/board"),
 };
 
 function lazyPage(load: () => Promise<PageModule>) {

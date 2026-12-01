@@ -3,7 +3,8 @@ import type { TiptapJSON } from "@/features/board/types";
 export type ShareRole = "view" | "comment" | "edit";
 /** "manage" is the board owner, or the document's creator while they are on the board. */
 export type DocRole = ShareRole | "manage";
-export type DocFilter = "active" | "favorites" | "archived";
+export type DocFilter = "active" | "favorites" | "wikis" | "templates" | "archived";
+export type TemplateKind = "doc" | "page";
 
 export interface DocSummary {
   id: string;
@@ -11,8 +12,15 @@ export interface DocSummary {
   /** Null when you can open the document but not its board. */
   board_id: string | null;
   board_name: string | null;
+  /** Who created it. Null if their account was deleted. */
+  owner_name: string | null;
   role: DocRole;
   is_favorite: boolean;
+  is_wiki: boolean;
+  /** Nobody can edit it, but people can still comment. */
+  is_protected: boolean;
+  /** Only set for templates. */
+  template_kind: TemplateKind | null;
   page_count: number;
   archived_at: string | null;
   created_at: string;
@@ -26,6 +34,8 @@ export interface DocPageSummary {
   parent_page_id: string | null;
   position: number;
   title: string;
+  icon: string | null;
+  is_protected: boolean;
   /** Goes up whenever the title or content is saved. */
   version: number;
 }
@@ -34,8 +44,39 @@ export interface DocDetail extends DocSummary {
   pages: DocPageSummary[];
 }
 
+export type PageFont = "sans" | "serif" | "mono";
+export type PageTextSize = "small" | "normal" | "large";
+export type PageWidth = "default" | "full";
+
+/** Anything missing is the default: sans, normal and default width. */
+export interface PageStyle {
+  font?: PageFont | null;
+  size?: PageTextSize | null;
+  width?: PageWidth | null;
+}
+
+export interface DocPerson {
+  id: string;
+  display_name: string;
+}
+
 export interface DocPage extends DocPageSummary {
   doc_id: string;
+  /** "synced" is what a synced block shows. It is not in the page tree. */
+  kind: "page" | "synced";
+  /** For a synced block, the page it was made on. Null if that page was deleted. */
+  home_page_id: string | null;
+  subtitle: string;
+  /** A colour name, or "attachment:" and the id of an image in the document. */
+  cover: string | null;
+  style: PageStyle;
+  /** Your role on the document. */
+  role: DocRole;
+  /** False if you cannot change the page now, for example because it is protected. */
+  can_edit: boolean;
+  author_name: string | null;
+  /** Everyone who has edited the page, latest first. */
+  contributors: DocPerson[];
   content: TiptapJSON | null;
   updated_by_name: string | null;
   created_at: string;
@@ -46,6 +87,8 @@ export interface DocPageUpdate {
   expected_version: number;
   title?: string;
   content?: TiptapJSON | null;
+  /** The editor version that made `content` (`FORMAT_VERSION`). */
+  format_version?: number;
   /** Keep the previous version in the history, even if you saved it moments ago. */
   new_revision?: boolean;
 }
@@ -57,6 +100,8 @@ export interface DocRevisionSummary {
   kind: "created" | "edit" | "restore" | "conflict";
   title: string;
   user_name: string | null;
+  /** Everyone whose edits are in this version. */
+  contributor_names: string[];
   created_at: string;
   updated_at: string;
 }
@@ -65,7 +110,7 @@ export interface DocRevision extends DocRevisionSummary {
   content: TiptapJSON | null;
 }
 
-export interface DocPerson {
+export interface DocAccess {
   user_id: string;
   display_name: string;
   login_id: string;
@@ -77,12 +122,7 @@ export interface DocPerson {
 
 export interface DocPeople {
   board_role: ShareRole;
-  people: DocPerson[];
-}
-
-export interface DocCommentPerson {
-  id: string;
-  display_name: string;
+  people: DocAccess[];
 }
 
 export interface DocComment {
@@ -90,9 +130,14 @@ export interface DocComment {
   page_id: string;
   /** The first comment of the thread. Null for that first comment itself. */
   parent_comment_id: string | null;
-  author: DocCommentPerson | null;
+  author: DocPerson | null;
   body: string;
-  mentions: DocCommentPerson[];
+  /** The passage the thread is about, if any. See `findAnchor`. */
+  anchor_start: string | null;
+  anchor_end: string | null;
+  anchor_text: string | null;
+  assignee: DocPerson | null;
+  mentions: DocPerson[];
   resolved_at: string | null;
   resolved_by_name: string | null;
   created_at: string;
@@ -101,6 +146,8 @@ export interface DocComment {
 export interface DocAttachment {
   id: string;
   original_name: string;
+  content_type: string;
+  size_bytes: number;
   download_url: string;
 }
 
@@ -114,12 +161,31 @@ export interface TaskReference {
   is_done: boolean;
 }
 
-/** A page that references a task. */
+/** A task related to a page. */
+export interface PageTask extends TaskReference {
+  /** It is in the page's text. */
+  mentioned: boolean;
+  /** Someone linked it to the page by hand. */
+  linked: boolean;
+}
+
+/** A page's current title and document. */
+export interface PageReference {
+  id: string;
+  title: string;
+  icon: string | null;
+  doc_id: string;
+  doc_title: string;
+}
+
+/** A page related to a task. */
 export interface TaskDocPage {
   page_id: string;
   page_title: string;
   doc_id: string;
   doc_title: string;
+  /** Someone linked them by hand. Otherwise, the task is only in the page's text. */
+  linked: boolean;
 }
 
 export function canComment(role: DocRole): boolean {

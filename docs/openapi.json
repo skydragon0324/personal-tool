@@ -1964,7 +1964,7 @@
           "docs"
         ],
         "summary": "List Docs",
-        "description": "List the documents you can open. `query` searches document titles, page titles and page text.",
+        "description": "List the documents you can open. Templates are only in `templates` and `archived`. `query` searches document titles, page titles and page text. `board_id` only lists the documents on that board, which you must be able to open. Without it, documents on archived boards are left out.",
         "operationId": "list_docs_api_v1_docs_get",
         "parameters": [
           {
@@ -1975,6 +1975,8 @@
               "enum": [
                 "active",
                 "favorites",
+                "wikis",
+                "templates",
                 "archived"
               ],
               "type": "string",
@@ -1997,6 +1999,23 @@
                 }
               ],
               "title": "Query"
+            }
+          },
+          {
+            "name": "board_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Board Id"
             }
           }
         ],
@@ -2202,6 +2221,386 @@
                 "schema": {
                   "$ref": "#/components/schemas/DocDetail"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/{doc_id}/settings": {
+      "patch": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Update Doc Settings",
+        "description": "Make a document a wiki, or protect it. Nobody can edit a protected document, but people can still comment. Only people who manage the document can do this.",
+        "operationId": "update_doc_settings_api_v1_docs__doc_id__settings_patch",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Doc Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/{doc_id}/typography": {
+      "post": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Apply Typography",
+        "description": "Give every page that is not protected the same font and text size. Page widths do not change. Needs edit access.",
+        "operationId": "apply_typography_api_v1_docs__doc_id__typography_post",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Doc Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocTypography"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/{doc_id}/templates": {
+      "post": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Create Template",
+        "description": "Save a copy of a document, or of one page and its subpages, as a template.",
+        "operationId": "create_template_api_v1_docs__doc_id__templates_post",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Doc Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocTemplateCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doc-templates/{template_id}/docs": {
+      "post": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Create From Template",
+        "description": "Create a document from a template you can open.",
+        "operationId": "create_from_template_api_v1_doc_templates__template_id__docs_post",
+        "parameters": [
+          {
+            "name": "template_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Template Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocFromTemplate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/{doc_id}/pages/from-template": {
+      "post": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Add From Template",
+        "description": "Add copies of a template's pages to a document, and get the first one. Needs edit access to the document.",
+        "operationId": "add_from_template_api_v1_docs__doc_id__pages_from_template_post",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Doc Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageFromTemplate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/{doc_id}/export": {
+      "get": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Export Doc",
+        "description": "Download all of a document's pages as one file. Tasks, pages and synced blocks you cannot open are not included.",
+        "operationId": "export_doc_api_v1_docs__doc_id__export_get",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Doc Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "html",
+                "markdown"
+              ],
+              "type": "string",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doc-pages/{page_id}/export": {
+      "get": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Export Page",
+        "description": "Download one page as a file. Tasks, pages and synced blocks you cannot open are not included.",
+        "operationId": "export_page_api_v1_doc_pages__page_id__export_get",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Page Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "enum": [
+                "html",
+                "markdown"
+              ],
+              "type": "string",
+              "title": "Format"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -2638,13 +3037,67 @@
         }
       }
     },
+    "/api/v1/docs/{doc_id}/files": {
+      "post": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Upload File",
+        "description": "Upload a file to attach to a document's pages. The same kinds of file as for tasks are allowed. Needs edit access.",
+        "operationId": "upload_file_api_v1_docs__doc_id__files_post",
+        "parameters": [
+          {
+            "name": "doc_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Doc Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_file_api_v1_docs__doc_id__files_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocAttachmentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/doc-attachments/{attachment_id}/download": {
       "get": {
         "tags": [
           "docs"
         ],
         "summary": "Download Image",
-        "description": "Download an image. You must be able to open its document.",
+        "description": "Download an image or file. You must be able to open a document that uses it.",
         "operationId": "download_image_api_v1_doc_attachments__attachment_id__download_get",
         "parameters": [
           {
@@ -2926,6 +3379,362 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doc-pages/{page_id}/move-to-doc": {
+      "post": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Move Page To Doc",
+        "description": "Move a page and its subpages to the end of another document, and get that document. Page ids do not change. Needs edit access to both documents.",
+        "operationId": "move_page_to_doc_api_v1_doc_pages__page_id__move_to_doc_post",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Page Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocPageMoveToDoc"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doc-pages/{page_id}/settings": {
+      "patch": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Update Page Settings",
+        "description": "Change a page's icon, cover, font, text size or width. Needs edit access.",
+        "operationId": "update_page_settings_api_v1_doc_pages__page_id__settings_patch",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Page Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocPageSettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doc-pages/{page_id}/protection": {
+      "put": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Set Page Protected",
+        "description": "Protect one page, or stop protecting it. Its subpages are not affected. Only people who manage the document can do this.",
+        "operationId": "set_page_protected_api_v1_doc_pages__page_id__protection_put",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Page Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocPageProtection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doc-pages/{page_id}/synced-blocks": {
+      "post": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Create Synced Block",
+        "description": "Create the shared content of a synced block. Read and edit it like a page, using the id in the response. Needs edit access.",
+        "operationId": "create_synced_block_api_v1_doc_pages__page_id__synced_blocks_post",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Page Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncedBlockCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doc-pages/{page_id}/tasks": {
+      "get": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "List Page Tasks",
+        "description": "List the tasks that a page references or is linked to. Tasks you cannot open are left out.",
+        "operationId": "list_page_tasks_api_v1_doc_pages__page_id__tasks_get",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Page Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocPageTaskRead"
+                  },
+                  "title": "Response List Page Tasks Api V1 Doc Pages  Page Id  Tasks Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/doc-pages/{page_id}/tasks/{task_id}": {
+      "put": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Link Task",
+        "description": "Link a task you can open to a page. Needs edit access to the page.",
+        "operationId": "link_task_api_v1_doc_pages__page_id__tasks__task_id__put",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Page Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Unlink Task",
+        "description": "Remove a link made by hand. References in the page's content are not changed. Needs edit access to the page.",
+        "operationId": "unlink_task_api_v1_doc_pages__page_id__tasks__task_id__delete",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Page Id"
+            }
+          },
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Task Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -3310,7 +4119,7 @@
           "docs"
         ],
         "summary": "Update Comment",
-        "description": "Resolve or reopen a thread, using the id of its first comment. Needs comment access.",
+        "description": "Resolve, reopen or assign a thread, using the id of its first comment. Needs comment access.",
         "operationId": "update_comment_api_v1_doc_comments__comment_id__patch",
         "parameters": [
           {
@@ -3417,7 +4226,7 @@
           "docs"
         ],
         "summary": "List Task Pages",
-        "description": "List the pages that reference a task, in active documents you can open.",
+        "description": "List the pages that reference or are linked to a task, in active documents you can open.",
         "operationId": "list_task_pages_api_v1_tasks__task_id__doc_pages_get",
         "parameters": [
           {
@@ -3442,6 +4251,108 @@
                     "$ref": "#/components/schemas/TaskDocPage"
                   },
                   "title": "Response List Task Pages Api V1 Tasks  Task Id  Doc Pages Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/page-references": {
+      "get": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Get Page References",
+        "description": "Get the current title and document of up to 100 pages. Pages you cannot open are left out.",
+        "operationId": "get_page_references_api_v1_page_references_get",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1,
+              "maxItems": 100,
+              "title": "Ids"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageReference"
+                  },
+                  "title": "Response Get Page References Api V1 Page References Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/page-search": {
+      "get": {
+        "tags": [
+          "docs"
+        ],
+        "summary": "Search Pages",
+        "description": "Find up to 20 pages by page or document title. Without `query`, get the latest edited ones.",
+        "operationId": "search_pages_api_v1_page_search_get",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": "",
+              "title": "Query"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageReference"
+                  },
+                  "title": "Response Search Pages Api V1 Page Search Get"
                 }
               }
             }
@@ -6203,6 +7114,20 @@
         ],
         "title": "Body_upload_attachment_api_v1_tasks__task_id__attachments_post"
       },
+      "Body_upload_file_api_v1_docs__doc_id__files_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_file_api_v1_docs__doc_id__files_post"
+      },
       "Body_upload_image_api_v1_docs__doc_id__attachments_post": {
         "properties": {
           "file": {
@@ -7031,6 +7956,14 @@
             "type": "string",
             "title": "Original Name"
           },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
           "download_url": {
             "type": "string",
             "title": "Download Url"
@@ -7040,9 +7973,42 @@
         "required": [
           "id",
           "original_name",
+          "content_type",
+          "size_bytes",
           "download_url"
         ],
         "title": "DocAttachmentRead"
+      },
+      "DocCommentAnchor": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9+/=]+$",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9+/=]+$",
+            "title": "End"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "text"
+        ],
+        "title": "DocCommentAnchor"
       },
       "DocCommentCreate": {
         "properties": {
@@ -7072,6 +8038,28 @@
             "type": "array",
             "maxItems": 50,
             "title": "Mention User Ids"
+          },
+          "anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocCommentAnchor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignee_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee User Id"
           }
         },
         "type": "object",
@@ -7137,6 +8125,49 @@
             "type": "string",
             "title": "Body"
           },
+          "anchor_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Start"
+          },
+          "anchor_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor End"
+          },
+          "anchor_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Text"
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocCommentPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "mentions": {
             "items": {
               "$ref": "#/components/schemas/DocCommentPerson"
@@ -7180,6 +8211,10 @@
           "parent_comment_id",
           "author",
           "body",
+          "anchor_start",
+          "anchor_end",
+          "anchor_text",
+          "assignee",
           "mentions",
           "resolved_at",
           "resolved_by_name",
@@ -7190,15 +8225,32 @@
       "DocCommentUpdate": {
         "properties": {
           "resolved": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Resolved"
+          },
+          "assignee_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee User Id"
           }
         },
         "type": "object",
-        "required": [
-          "resolved"
-        ],
-        "title": "DocCommentUpdate"
+        "title": "DocCommentUpdate",
+        "description": "Fields you leave out stay the same."
       },
       "DocConflictCopy": {
         "properties": {
@@ -7226,8 +8278,39 @@
         ],
         "title": "DocConflictCopy"
       },
+      "DocContributor": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name"
+        ],
+        "title": "DocContributor"
+      },
       "DocCreate": {
         "properties": {
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
           "board_id": {
             "type": "string",
             "format": "uuid",
@@ -7288,6 +8371,17 @@
             ],
             "title": "Board Name"
           },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
           "role": {
             "type": "string",
             "enum": [
@@ -7301,6 +8395,29 @@
           "is_favorite": {
             "type": "boolean",
             "title": "Is Favorite"
+          },
+          "is_wiki": {
+            "type": "boolean",
+            "title": "Is Wiki"
+          },
+          "is_protected": {
+            "type": "boolean",
+            "title": "Is Protected"
+          },
+          "template_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "doc",
+                  "page"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Kind"
           },
           "page_count": {
             "type": "integer",
@@ -7352,8 +8469,12 @@
           "title",
           "board_id",
           "board_name",
+          "owner_name",
           "role",
           "is_favorite",
+          "is_wiki",
+          "is_protected",
+          "template_kind",
           "page_count",
           "archived_at",
           "created_at",
@@ -7375,6 +8496,39 @@
           "board_id"
         ],
         "title": "DocDuplicate"
+      },
+      "DocFromTemplate": {
+        "properties": {
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "board_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Board Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "board_id"
+        ],
+        "title": "DocFromTemplate"
       },
       "DocMatch": {
         "properties": {
@@ -7426,6 +8580,17 @@
               }
             ],
             "title": "Parent Page Id"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
           }
         },
         "type": "object",
@@ -7461,6 +8626,45 @@
         ],
         "title": "DocPageMove"
       },
+      "DocPageMoveToDoc": {
+        "properties": {
+          "doc_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Doc Id"
+          },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Page Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc_id"
+        ],
+        "title": "DocPageMoveToDoc"
+      },
+      "DocPageProtection": {
+        "properties": {
+          "is_protected": {
+            "type": "boolean",
+            "title": "Is Protected"
+          }
+        },
+        "type": "object",
+        "required": [
+          "is_protected"
+        ],
+        "title": "DocPageProtection"
+      },
       "DocPageRead": {
         "properties": {
           "id": {
@@ -7488,6 +8692,21 @@
             "type": "string",
             "title": "Title"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "is_protected": {
+            "type": "boolean",
+            "title": "Is Protected"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -7496,6 +8715,80 @@
             "type": "string",
             "format": "uuid",
             "title": "Doc Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "page",
+              "synced"
+            ],
+            "title": "Kind"
+          },
+          "home_page_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Page Id"
+          },
+          "subtitle": {
+            "type": "string",
+            "title": "Subtitle"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover"
+          },
+          "style": {
+            "$ref": "#/components/schemas/PageStyle"
+          },
+          "format_version": {
+            "type": "integer",
+            "title": "Format Version"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "view",
+              "comment",
+              "edit",
+              "manage"
+            ],
+            "title": "Role"
+          },
+          "can_edit": {
+            "type": "boolean",
+            "title": "Can Edit"
+          },
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Name"
+          },
+          "contributors": {
+            "items": {
+              "$ref": "#/components/schemas/DocContributor"
+            },
+            "type": "array",
+            "title": "Contributors"
           },
           "content": {
             "anyOf": [
@@ -7536,14 +8829,69 @@
           "parent_page_id",
           "position",
           "title",
+          "icon",
+          "is_protected",
           "version",
           "doc_id",
+          "kind",
+          "home_page_id",
+          "subtitle",
+          "cover",
+          "style",
+          "format_version",
+          "role",
+          "can_edit",
+          "author_name",
+          "contributors",
           "content",
           "updated_by_name",
           "created_at",
           "updated_at"
         ],
         "title": "DocPageRead"
+      },
+      "DocPageSettings": {
+        "properties": {
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "cover": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^([a-z]{2,20}|attachment:[0-9a-f-]{36})$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover"
+          },
+          "style": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageStyle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "DocPageSettings",
+        "description": "How a page looks. Fields you leave out stay the same, and null removes the icon or cover."
       },
       "DocPageSummary": {
         "properties": {
@@ -7572,6 +8920,21 @@
             "type": "string",
             "title": "Title"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "is_protected": {
+            "type": "boolean",
+            "title": "Is Protected"
+          },
           "version": {
             "type": "integer",
             "title": "Version"
@@ -7583,10 +8946,62 @@
           "parent_page_id",
           "position",
           "title",
+          "icon",
+          "is_protected",
           "version"
         ],
         "title": "DocPageSummary",
         "description": "A page in the page tree, without its content."
+      },
+      "DocPageTaskRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "board_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Board Id"
+          },
+          "status_name": {
+            "type": "string",
+            "title": "Status Name"
+          },
+          "status_color": {
+            "type": "string",
+            "title": "Status Color"
+          },
+          "is_done": {
+            "type": "boolean",
+            "title": "Is Done"
+          },
+          "mentioned": {
+            "type": "boolean",
+            "title": "Mentioned"
+          },
+          "linked": {
+            "type": "boolean",
+            "title": "Linked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "board_id",
+          "status_name",
+          "status_color",
+          "is_done",
+          "mentioned",
+          "linked"
+        ],
+        "title": "DocPageTaskRead"
       },
       "DocPageUpdate": {
         "properties": {
@@ -7608,6 +9023,18 @@
             ],
             "title": "Title"
           },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
           "content": {
             "anyOf": [
               {
@@ -7618,6 +9045,12 @@
               }
             ],
             "title": "Content"
+          },
+          "format_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Format Version",
+            "default": 1
           },
           "new_revision": {
             "type": "boolean",
@@ -7738,6 +9171,17 @@
             ],
             "title": "Board Name"
           },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
           "role": {
             "type": "string",
             "enum": [
@@ -7751,6 +9195,29 @@
           "is_favorite": {
             "type": "boolean",
             "title": "Is Favorite"
+          },
+          "is_wiki": {
+            "type": "boolean",
+            "title": "Is Wiki"
+          },
+          "is_protected": {
+            "type": "boolean",
+            "title": "Is Protected"
+          },
+          "template_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "doc",
+                  "page"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Kind"
           },
           "page_count": {
             "type": "integer",
@@ -7795,8 +9262,12 @@
           "title",
           "board_id",
           "board_name",
+          "owner_name",
           "role",
           "is_favorite",
+          "is_wiki",
+          "is_protected",
+          "template_kind",
           "page_count",
           "archived_at",
           "created_at",
@@ -7840,6 +9311,13 @@
             ],
             "title": "User Name"
           },
+          "contributor_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Contributor Names"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7869,6 +9347,7 @@
           "kind",
           "title",
           "user_name",
+          "contributor_names",
           "created_at",
           "updated_at",
           "content"
@@ -7925,6 +9404,13 @@
             ],
             "title": "User Name"
           },
+          "contributor_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Contributor Names"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -7943,10 +9429,40 @@
           "kind",
           "title",
           "user_name",
+          "contributor_names",
           "created_at",
           "updated_at"
         ],
         "title": "DocRevisionSummary"
+      },
+      "DocSettings": {
+        "properties": {
+          "is_wiki": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Wiki"
+          },
+          "is_protected": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Protected"
+          }
+        },
+        "type": "object",
+        "title": "DocSettings",
+        "description": "Fields you leave out stay the same."
       },
       "DocShareInput": {
         "properties": {
@@ -7988,6 +9504,67 @@
           "board_role"
         ],
         "title": "DocSharingUpdate"
+      },
+      "DocTemplateCreate": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "board_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Board Id"
+          },
+          "page_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "board_id"
+        ],
+        "title": "DocTemplateCreate"
+      },
+      "DocTypography": {
+        "properties": {
+          "font": {
+            "type": "string",
+            "enum": [
+              "sans",
+              "serif",
+              "mono"
+            ],
+            "title": "Font"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "small",
+              "normal",
+              "large"
+            ],
+            "title": "Size"
+          }
+        },
+        "type": "object",
+        "required": [
+          "font",
+          "size"
+        ],
+        "title": "DocTypography"
       },
       "DocUpdate": {
         "properties": {
@@ -8522,7 +10099,8 @@
               "task_assigned",
               "task_overdue",
               "doc_shared",
-              "doc_mention"
+              "doc_mention",
+              "doc_assigned"
             ],
             "title": "Kind"
           },
@@ -8668,6 +10246,129 @@
         ],
         "title": "NotificationSnooze",
         "description": "Remind about the notification's task again at this time (must include an offset)."
+      },
+      "PageFromTemplate": {
+        "properties": {
+          "template_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Template Id"
+          },
+          "parent_page_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Page Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "template_id"
+        ],
+        "title": "PageFromTemplate"
+      },
+      "PageReference": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "doc_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Doc Id"
+          },
+          "doc_title": {
+            "type": "string",
+            "title": "Doc Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "icon",
+          "doc_id",
+          "doc_title"
+        ],
+        "title": "PageReference",
+        "description": "A page's current title and document."
+      },
+      "PageStyle": {
+        "properties": {
+          "font": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "sans",
+                  "serif",
+                  "mono"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Font"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "small",
+                  "normal",
+                  "large"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "default",
+                  "full"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          }
+        },
+        "type": "object",
+        "title": "PageStyle",
+        "description": "Anything left out is the default: sans, normal and default width."
       },
       "PasswordChangeRequest": {
         "properties": {
@@ -10267,6 +11968,19 @@
         "type": "object",
         "title": "SubtaskUpdate"
       },
+      "SyncedBlockCreate": {
+        "properties": {
+          "content": {
+            "type": "object",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "title": "SyncedBlockCreate"
+      },
       "TaskAssigneeRead": {
         "properties": {
           "id": {
@@ -10639,6 +12353,10 @@
           "doc_title": {
             "type": "string",
             "title": "Doc Title"
+          },
+          "linked": {
+            "type": "boolean",
+            "title": "Linked"
           }
         },
         "type": "object",
@@ -10646,10 +12364,11 @@
           "page_id",
           "page_title",
           "doc_id",
-          "doc_title"
+          "doc_title",
+          "linked"
         ],
         "title": "TaskDocPage",
-        "description": "A page that references a task."
+        "description": "A page related to a task."
       },
       "TaskHistoryRead": {
         "properties": {

@@ -32,6 +32,7 @@ const KIND_COLOR: Record<NotificationKind, string> = {
   task_overdue: "red",
   doc_shared: "cyan",
   doc_mention: "pink",
+  doc_assigned: "violet",
 };
 
 function storage(): Storage | null {

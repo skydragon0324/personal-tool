@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, pool, text
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -26,7 +26,7 @@ config = context.config
 
 
 def _alembic_url() -> str:
-    """Use an explicit override (pytest) so migrations never silently hit DATABASE_URL."""
+    """Use an explicit override (pytest) so migrations never silently hit the app's database."""
     pinned = os.getenv("ALEMBIC_DATABASE_URL", "").strip()
     if pinned:
         return pinned
@@ -54,12 +54,26 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _add_schema(connectable) -> None:
+    """Create the schema in PG_SCHEMA. Only when it is missing, as that needs more permissions."""
+    schema = get_settings().separate_schema
+    if schema is None or os.getenv("ALEMBIC_DATABASE_URL", "").strip():
+        return
+    # Its own transaction, so Alembic still starts and commits its own.
+    with connectable.begin() as connection:
+        found = text("SELECT 1 FROM pg_namespace WHERE nspname = :name")
+        if connection.scalar(found, {"name": schema}) is None:
+            # The settings only allow simple names.
+            connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+
+
 def run_migrations_online() -> None:
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
+    _add_schema(connectable)
 
     with connectable.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)

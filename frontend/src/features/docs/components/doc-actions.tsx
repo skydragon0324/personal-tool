@@ -1,5 +1,5 @@
-import { ActionIcon, Menu, Tooltip } from "@mantine/core";
-import { useState } from "react";
+import { ActionIcon, Menu } from "@mantine/core";
+import { useState, type ReactNode } from "react";
 
 import { DotsIcon } from "@/features/board/components/board-ui-icons";
 import { t } from "@/i18n";
@@ -7,10 +7,13 @@ import { useRouter } from "@/lib/navigation";
 import { notifyApiError, notifySuccess } from "@/lib/notify";
 
 import { useDocMutations } from "../hooks/use-docs";
+import { useDocsBase } from "../hooks/use-docs-base";
 import { canEdit, type DocSummary } from "../types";
-import { findSession } from "../utils/page-session";
+import { flushSessions } from "../utils/open-sessions";
 import { docHref } from "../utils/page-tree";
-import { DuplicateDocModal, TitleModal } from "./doc-dialogs";
+import { runExport } from "../hooks/use-doc-files";
+import type { ExportFormat } from "../utils/doc-export";
+import { DuplicateDocModal, SaveTemplateModal, TitleModal } from "./doc-dialogs";
 
 /** Copies the full address of a page in this app. */
 export async function copyLink(path: string): Promise<void> {
@@ -24,59 +27,46 @@ export async function copyLink(path: string): Promise<void> {
   }
 }
 
-/** Saves edits to these pages. If that fails, says so and returns false. */
+/** Saves edits to these pages, and to synced blocks. If that fails, says so and returns false. */
 export async function saveBefore(pageIds: string[]): Promise<boolean> {
-  const results = await Promise.all(
-    pageIds.map((id) => findSession(id)?.flush() ?? Promise.resolve(true)),
-  );
-  if (results.every(Boolean)) return true;
+  if (await flushSessions(pageIds)) return true;
   notifyApiError(new Error(t("docs.saveFirst")), t("docs.saveFirst"));
   return false;
 }
 
-export function FavoriteButton({ doc }: { doc: DocSummary }) {
-  const { setFavorite } = useDocMutations();
-  const label = doc.is_favorite
-    ? t("docs.removeFavorite", { title: doc.title })
-    : t("docs.addFavorite", { title: doc.title });
+/** Export as a file, or print. */
+export function ExportItems({ onExport }: { onExport: (format: ExportFormat) => void }) {
   return (
-    <Tooltip label={label} withinPortal>
-      <ActionIcon
-        variant="subtle"
-        color={doc.is_favorite ? "yellow" : "gray"}
-        aria-label={label}
-        aria-pressed={doc.is_favorite}
-        loading={setFavorite.isPending}
-        onClick={() =>
-          setFavorite.mutate(
-            { docId: doc.id, favorite: !doc.is_favorite },
-            { onError: (error) => notifyApiError(error, t("docs.couldNotUpdate")) },
-          )
-        }
-      >
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill={doc.is_favorite ? "currentColor" : "none"}
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinejoin="round"
-          aria-hidden
-        >
-          <path d="m12 3 2.800 5.700 6.200.9-4.500 4.400 1.100 6.200-5.600-2.900-5.600 2.900 1.100-6.200L3 9.600l6.200-.9Z" />
-        </svg>
-      </ActionIcon>
-    </Tooltip>
+    <>
+      <Menu.Divider />
+      <Menu.Item onClick={() => onExport("html")}>{t("docs.exportHtml")}</Menu.Item>
+      <Menu.Item onClick={() => onExport("markdown")}>{t("docs.exportMarkdown")}</Menu.Item>
+      <Menu.Item onClick={() => onExport("pdf")}>{t("docs.exportPdf")}</Menu.Item>
+    </>
   );
 }
 
-/** Rename, duplicate, copy the link, and archive or restore, for whoever is allowed to. */
-export function DocMenu({ doc, pageIds = [] }: { doc: DocSummary; pageIds?: string[] }) {
+/** Everything that can be done with a whole document, for whoever is allowed to. */
+export function DocMenu({
+  doc,
+  pageIds = [],
+  extraItems,
+  target,
+}: {
+  doc: DocSummary;
+  pageIds?: string[];
+  /** Added at the start. */
+  extraItems?: ReactNode;
+  /** Another button to open it with. */
+  target?: ReactNode;
+}) {
   const router = useRouter();
-  const { rename, duplicate, setArchived } = useDocMutations();
+  const base = useDocsBase();
+  const { rename, duplicate, setArchived, setFavorite, updateSettings, saveTemplate } =
+    useDocMutations();
   const [renaming, setRenaming] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
   const archived = doc.archived_at !== null;
 
   async function toggleArchived() {
@@ -92,31 +82,84 @@ export function DocMenu({ doc, pageIds = [] }: { doc: DocSummary; pageIds?: stri
     );
   }
 
+  async function changeSettings(settings: { is_wiki?: boolean; is_protected?: boolean }) {
+    // Once it is protected, its pages can no longer be saved.
+    if (settings.is_protected && !(await saveBefore(pageIds))) return;
+    updateSettings.mutate(
+      { docId: doc.id, ...settings },
+      { onError: (error) => notifyApiError(error, t("docs.couldNotUpdate")) },
+    );
+  }
+
+  async function startSavingTemplate() {
+    if (await saveBefore(pageIds)) setSavingTemplate(true);
+  }
+
   async function startDuplicating() {
     if (await saveBefore(pageIds)) setDuplicating(true);
   }
 
   return (
     <>
-      <Menu shadow="md" position="bottom-end" withinPortal>
+      <Menu shadow="md" position="bottom-end" withinPortal returnFocus>
         <Menu.Target>
-          <ActionIcon
-            variant="subtle"
-            color="gray"
-            aria-label={t("docs.menuFor", { title: doc.title })}
-          >
-            <DotsIcon />
-          </ActionIcon>
+          {target ?? (
+            <ActionIcon
+              variant="subtle"
+              color="gray"
+              aria-label={t("docs.menuFor", { title: doc.title })}
+            >
+              <DotsIcon />
+            </ActionIcon>
+          )}
         </Menu.Target>
         <Menu.Dropdown>
-          {canEdit(doc.role) && !archived ? (
+          {extraItems ? (
+            <>
+              {extraItems}
+              <Menu.Divider />
+            </>
+          ) : null}
+          <Menu.Item
+            onClick={() =>
+              setFavorite.mutate(
+                { docId: doc.id, favorite: !doc.is_favorite },
+                { onError: (error) => notifyApiError(error, t("docs.couldNotUpdate")) },
+              )
+            }
+          >
+            {doc.is_favorite ? t("docs.removeFavorite", { title: doc.title }) : t("docs.addFavorite", { title: doc.title })}
+          </Menu.Item>
+          {canEdit(doc.role) && !archived && !doc.is_protected ? (
             <Menu.Item onClick={() => setRenaming(true)}>{t("status.rename")}</Menu.Item>
           ) : null}
           <Menu.Item onClick={() => void startDuplicating()}>{t("task.duplicate")}</Menu.Item>
           <Menu.Item onClick={() => void copyLink(docHref(doc.id))}>{t("docs.copyLink")}</Menu.Item>
+          {doc.template_kind ? null : (
+            <Menu.Item onClick={() => void startSavingTemplate()}>
+              {t("docs.saveTemplate")}
+            </Menu.Item>
+          )}
+          <ExportItems
+            onExport={(format) =>
+              void runExport({ docId: doc.id }, format, doc.title, pageIds)
+            }
+          />
           {doc.role === "manage" ? (
             <>
               <Menu.Divider />
+              {archived || doc.template_kind ? null : (
+                <Menu.Item onClick={() => void changeSettings({ is_wiki: !doc.is_wiki })}>
+                  {doc.is_wiki ? t("docs.removeWiki") : t("docs.makeWiki")}
+                </Menu.Item>
+              )}
+              {archived ? null : (
+                <Menu.Item
+                  onClick={() => void changeSettings({ is_protected: !doc.is_protected })}
+                >
+                  {doc.is_protected ? t("docs.unprotectDoc") : t("docs.protectDoc")}
+                </Menu.Item>
+              )}
               <Menu.Item onClick={() => void toggleArchived()}>
                 {archived ? t("docs.restore") : t("docs.archive")}
               </Menu.Item>
@@ -142,6 +185,25 @@ export function DocMenu({ doc, pageIds = [] }: { doc: DocSummary; pageIds?: stri
           )
         }
       />
+      <SaveTemplateModal
+        source={
+          savingTemplate ? { title: doc.title, boardId: doc.board_id, kind: "doc" } : null
+        }
+        submitting={saveTemplate.isPending}
+        onClose={() => setSavingTemplate(false)}
+        onSubmit={(title, boardId) =>
+          saveTemplate.mutate(
+            { docId: doc.id, title, board_id: boardId },
+            {
+              onSuccess: () => {
+                setSavingTemplate(false);
+                notifySuccess(t("docs.templateSaved", { title }));
+              },
+              onError: (error) => notifyApiError(error, t("docs.couldNotSaveTemplate")),
+            },
+          )
+        }
+      />
       <DuplicateDocModal
         doc={duplicating ? doc : null}
         submitting={duplicate.isPending}
@@ -152,7 +214,7 @@ export function DocMenu({ doc, pageIds = [] }: { doc: DocSummary; pageIds?: stri
             {
               onSuccess: (copy) => {
                 setDuplicating(false);
-                router.push(docHref(copy.id));
+                router.push(docHref(copy.id, base));
               },
               onError: (error) => notifyApiError(error, t("docs.couldNotDuplicate")),
             },

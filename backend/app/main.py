@@ -1,4 +1,6 @@
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
@@ -10,11 +12,20 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.error_codes import error_code
+from app.services import doc_live
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    yield
+    await doc_live.hub.shut_down()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Task Management API",
     description="Personal workspace API for tasks, statuses, and daily planning.",
     version="2.0.0",

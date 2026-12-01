@@ -6,7 +6,8 @@ export type NotificationKind =
   | "task_assigned"
   | "task_overdue"
   | "doc_shared"
-  | "doc_mention";
+  | "doc_mention"
+  | "doc_assigned";
 
 export interface AppNotification {
   id: string;

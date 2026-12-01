@@ -3,6 +3,7 @@ import Link from "@/components/link";
 
 import { PriorityBadge } from "@/features/tasks/components/priority-badge";
 import { formatDisplayDate } from "@/lib/dates";
+import { taskHref } from "@/lib/task-view-style";
 
 import type { DashboardAttentionItem } from "../types";
 import { t } from "@/i18n";
@@ -23,7 +24,7 @@ export function AttentionList({
       {items.map((item) => (
         <li key={item.id}>
           <Link
-            href={`/boards/${item.board_id}?task=${item.id}`}
+            href={taskHref(item.board_id, item.id)}
             className="block rounded-lg px-2 py-2 hover:bg-[var(--app-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--app-primary)]"
           >
             <div className="flex items-start gap-2">

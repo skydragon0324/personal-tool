@@ -1,4 +1,4 @@
-import { taskHref } from "@/lib/use-open-task";
+import { taskHref } from "@/lib/task-view-style";
 
 import type { SearchGroup, SearchResult, SearchType } from "../types";
 
@@ -27,7 +27,7 @@ export function moveActive(current: number, count: number, step: 1 | -1): number
   return (current + step + count) % count;
 }
 
-/** Where a result opens. Tasks open their detail on the board. */
+/** Where a result opens. Tasks open in a modal or as a page, as the user chose. */
 export function resultHref(result: SearchResult): string {
   switch (result.type) {
     case "task":

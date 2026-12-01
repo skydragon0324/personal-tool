@@ -25,10 +25,13 @@ export function TodayTaskModal({
   taskId,
   boardId,
   onClose,
+  onSwitchView,
 }: {
   taskId: string | null;
   boardId: string | null;
   onClose: () => void;
+  /** Show the task as a page instead. */
+  onSwitchView: (taskId: string) => void;
 }) {
   const today = todayISO();
   const query: BoardQueryParams = {
@@ -108,6 +111,7 @@ export function TodayTaskModal({
           onClose();
         }}
         onOpenTask={setOpenId}
+        onSwitchView={onSwitchView}
         onSubmit={handleSubmit}
         onUploadFile={(id, file) => uploadAttachment.mutateAsync({ taskId: id, file })}
         onPatchContent={async (id, content) => {

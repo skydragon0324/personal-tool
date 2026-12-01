@@ -48,6 +48,48 @@ export function formatDateTime(iso: string): string {
   });
 }
 
+/** How many midnights there were between the two, in local time. */
+function daysBetween(earlier: Date, later: Date): number {
+  const day = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Math.round((day(later) - day(earlier)) / 86_400_000);
+}
+
+/** Like "Today 9:18 AM" or "Yesterday 4:35 PM". Other days have their date. */
+export function formatRecentDateTime(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  const days = daysBetween(date, now);
+  if (days !== 0 && days !== 1) return formatDateTime(iso);
+  const time = date.toLocaleTimeString(dateLocale(), { hour: "numeric", minute: "2-digit" });
+  return days === 0 ? t("dates.todayAt", { time }) : t("dates.yesterdayAt", { time });
+}
+
+/** Like "2 hours ago" or "Yesterday". "narrow" is like "2h ago". After 30 days, it is the date. */
+export function formatTimeAgo(
+  iso: string,
+  style: "long" | "narrow" = "long",
+  now = new Date(),
+): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  // The server's clock can be a little ahead.
+  const minutes = Math.max(0, Math.floor((now.getTime() - date.getTime()) / 60_000));
+  const days = Math.max(0, daysBetween(date, now));
+  if (days > 30) {
+    return date.toLocaleDateString(dateLocale(), {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  }
+  const format = new Intl.RelativeTimeFormat(dateLocale(), { numeric: "auto", style });
+  let text: string;
+  if (minutes < 1) text = format.format(0, "second");
+  else if (minutes < 60) text = format.format(-minutes, "minute");
+  else if (days < 1) text = format.format(-Math.floor(minutes / 60), "hour");
+  else text = format.format(-days, "day");
+  return text.charAt(0).toLocaleUpperCase(dateLocale()) + text.slice(1);
+}
+
 export function formatWeekdayDate(isoDate: string): string {
   const [year, month, day] = isoDate.split("-").map(Number);
   const date = new Date(year, month - 1, day);

@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 
-interface IconProps {
+export interface IconProps {
   size?: number;
   className?: string;
 }
 
-function Icon({ size = 16, className, children }: IconProps & { children: ReactNode }) {
+export function Icon({ size = 16, className, children }: IconProps & { children: ReactNode }) {
   return (
     <svg
       width={size}
@@ -46,7 +46,7 @@ export const BoardViewIcon = (props: IconProps) => (
 export const TableViewIcon = (props: IconProps) => (
   <Icon {...props}><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 10h18M3 15h18M9 4v16M15 4v16" /></Icon>
 );
-export const PageViewIcon = (props: IconProps) => (
+export const DocumentsIcon = (props: IconProps) => (
   <Icon {...props}><path d="M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6" /></Icon>
 );
 export const TrendIcon = (props: IconProps) => <Icon {...props}><path d="m3 17 6-6 4 4 8-8M15 7h6v6" /></Icon>;

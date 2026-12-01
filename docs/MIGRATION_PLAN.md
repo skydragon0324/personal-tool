@@ -25,7 +25,7 @@ Backend tests ran on a throwaway PostgreSQL 17 server with a temporary upload fo
 ### Failures that existed before the migration
 
 - `app/tests/test_error_codes.py::test_every_api_error_message_has_a_code` fails. The message *"Weekdays must be unique values from 0 (Monday) to 6 (Sunday)"* is missing from `backend/app/core/error_codes.py`.
-- The checked-in example (`backend/.env.example`) has a second `DATABASE_URL` where `TEST_DATABASE_URL` should be. A `.env` copied from it cannot run the backend tests, which refuse to start without a separate test database.
+- At the time, the checked-in example (`backend/.env.example`) had a second `DATABASE_URL` where `TEST_DATABASE_URL` should be. This has since been fixed. A `.env` copied from the old one cannot run the backend tests, which refuse to start without a separate test database.
 
 ## 2. Node.js version: exactly 20.9.0
 

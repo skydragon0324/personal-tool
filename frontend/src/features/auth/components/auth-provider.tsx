@@ -11,9 +11,10 @@ import type {
 } from "@/features/auth/types";
 import { clearUserLocalState } from "@/features/auth/utils/clear-user-state";
 import { clearDocDrafts, hasDocDrafts } from "@/features/docs/utils/doc-drafts";
-import { discardAllSessions, flushAllSessions } from "@/features/docs/utils/page-session";
+import { discardAllSessions, flushAllSessions } from "@/features/docs/utils/open-sessions";
 import { t } from "@/i18n";
 import { ApiError, apiClient, setCsrfToken, setUnauthorizedHandler } from "@/lib/api-client";
+import { confirmDiscardChanges } from "@/lib/unsaved-changes";
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -96,6 +97,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    if (!confirmDiscardChanges()) return;
     // Logging out deletes unsaved edits from this browser, so save them first, or ask.
     const allSaved = (await flushAllSessions()) && !hasDocDrafts();
     if (!allSaved && !window.confirm(t("docs.logoutUnsaved"))) return;

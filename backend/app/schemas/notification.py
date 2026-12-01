@@ -15,6 +15,7 @@ NotificationKind = Literal[
     "task_overdue",
     "doc_shared",
     "doc_mention",
+    "doc_assigned",
 ]
 
 

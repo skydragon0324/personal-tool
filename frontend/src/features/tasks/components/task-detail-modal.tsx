@@ -1,6 +1,6 @@
-import { Alert, Button, Group, Loader, Menu, Modal, Text } from "@mantine/core";
+import { Alert, Button, Group, Loader, Menu, Modal, SegmentedControl, Text, Tooltip } from "@mantine/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { DiscardChangesModal } from "@/components/discard-changes-modal";
 import type {
@@ -17,6 +17,7 @@ import { statusHeaderClass } from "@/features/board/utils/status-colors";
 import { TaskDocPages } from "@/features/docs/components/task-doc-pages";
 import { t } from "@/i18n";
 import { formatDateTime, formatTaskPeriod } from "@/lib/dates";
+import { writeTaskViewStyle, type TaskViewStyle } from "@/lib/task-view-style";
 import { screenHeight } from "@/lib/viewport";
 import { subtaskProgressLabel } from "../hooks/use-subtasks";
 import { galleryIndexOf, taskGalleryImages } from "../utils/gallery-images";
@@ -28,17 +29,26 @@ import { TaskContentViewer } from "./task-content-viewer";
 import { TaskForm } from "./task-form";
 import { TaskHistory } from "./task-history";
 
-interface TaskDetailModalProps {
+interface TaskDetailProps {
+  layout: TaskViewStyle;
   taskId: string | null;
   mode: "view" | "edit";
   boardId: string;
   query: BoardQueryParams;
   columns: BoardColumn[];
+  /** The columns may still be for another board, or not loaded, so a missing status is not an error. */
+  columnsLoading?: boolean;
   submitting?: boolean;
   onModeChange: (mode: "view" | "edit") => void;
   onClose: () => void;
-  /** Show another task in this modal (a sub-task, or a sub-task's parent). */
+  /** Show another task the same way (a sub-task, or a sub-task's parent). */
   onOpenTask: (taskId: string) => void;
+  /** Show this task the other way (modal or page). The choice is already saved. */
+  onSwitchView?: (taskId: string) => void;
+  /** The page's header. It must show the Modal/Page switch it is given. */
+  pageHeader?: (viewSwitch: ReactNode) => ReactNode;
+  /** Called at once when the edit form gains or loses unsaved edits. Must not change between renders. */
+  onDirtyChange?: (dirty: boolean) => void;
   onSubmit: (payload: TaskCreate, pendingFiles: File[], existingId?: string) => Promise<TaskDetail>;
   onUploadFile?: (taskId: string, file: File) => Promise<{ download_url: string | null }>;
   onPatchContent?: (taskId: string, content: TiptapJSON) => Promise<void>;
@@ -52,16 +62,27 @@ interface TaskDetailModalProps {
   onMoveToBoard?: (task: TaskDetail) => void;
 }
 
-export function TaskDetailModal({
+/** A task's details and edit form, in a modal. */
+export function TaskDetailModal(props: Omit<TaskDetailProps, "layout" | "pageHeader">) {
+  return <TaskDetailView {...props} layout="modal" />;
+}
+
+/** A task's details and edit form. The modal and the task page share it, so both can do the same. */
+export function TaskDetailView({
+  layout,
   taskId,
   mode,
   boardId,
   query,
   columns,
+  columnsLoading = false,
   submitting,
   onModeChange,
   onClose,
   onOpenTask,
+  onSwitchView,
+  pageHeader,
+  onDirtyChange,
   onSubmit,
   onUploadFile,
   onPatchContent,
@@ -69,7 +90,7 @@ export function TaskDetailModal({
   onDelete,
   onDuplicate,
   onMoveToBoard,
-}: TaskDetailModalProps) {
+}: TaskDetailProps) {
   const queryClient = useQueryClient();
   const detailQuery = useTaskDetail(taskId);
   const task = detailQuery.data ?? null;
@@ -81,7 +102,14 @@ export function TaskDetailModal({
     if (taskId && detailUpdatedAt) void queryClient.invalidateQueries({ queryKey: taskKeys.history(taskId) });
   }, [detailUpdatedAt, queryClient, taskId]);
   const [localMode, setLocalMode] = useState(mode);
-  const [editDirty, setEditDirty] = useState(false);
+  const [editDirty, setEditDirtyState] = useState(false);
+  const setEditDirty = useCallback(
+    (dirty: boolean) => {
+      setEditDirtyState(dirty);
+      onDirtyChange?.(dirty);
+    },
+    [onDirtyChange],
+  );
   // Image files in the Files list open in the same image viewer as the images in the details.
   const galleryImages = useMemo(
     () => (task ? taskGalleryImages(task.content, task.attachments) : []),
@@ -98,7 +126,7 @@ export function TaskDetailModal({
 
   useEffect(() => {
     if (localMode !== "edit") setEditDirty(false);
-  }, [localMode]);
+  }, [localMode, setEditDirty]);
 
   // Leaving the edit form (close, cancel, or opening another task) asks first when there are
   // unsaved edits.
@@ -124,35 +152,35 @@ export function TaskDetailModal({
     onModeChange("view");
   }
 
-  return (
+  function switchView(next: string) {
+    if (!taskId || !onSwitchView || next === layout) return;
+    guard(() => {
+      writeTaskViewStyle(next as TaskViewStyle);
+      onSwitchView(taskId);
+    });
+  }
+
+  const viewSwitch = onSwitchView ? (
+    <Tooltip label={t("tasks.viewStyleHint")} withinPortal zIndex={400}>
+      <SegmentedControl
+        size="xs"
+        className="shrink-0"
+        aria-label={t("tasks.viewStyle")}
+        value={layout}
+        onChange={switchView}
+        data={[
+          { value: "modal", label: t("tasks.viewModal") },
+          { value: "page", label: t("tasks.viewPage") },
+        ]}
+      />
+    </Tooltip>
+  ) : null;
+
+  const content = (
     <>
-      <Modal
-        opened={taskId !== null}
-        onClose={() => guard(onClose)}
-        title={
-          localMode === "edit"
-            ? t("tasks.editTitle", { noun })
-            : isSubtask
-              ? t("tasks.subtaskDetails")
-              : t("tasks.taskDetails")
-        }
-        size="auto"
-        radius="lg"
-        padding="lg"
-        returnFocus={false}
-        trapFocus={false}
-        transitionProps={{ duration: 120 }}
-        classNames={{
-          // A large, fixed-size frame: the header and action bar stay put and only the middle scrolls.
-          // Wider when viewing, to fit the change history next to the details.
-          content: `${localMode === "view" ? "w-[min(96vw,90rem)]" : "w-[min(96vw,72rem)]"} !flex flex-col !overflow-hidden`,
-          body: "flex min-h-0 flex-1 flex-col gap-3",
-        }}
-        styles={{ content: { height: `min(${screenHeight(90)}, 60rem)` } }}
-      >
         {task?.parent ? (
           // shrink-0: inside the flex column this must never be squeezed by the content below.
-          <div className="shrink-0">
+          <div className="flex shrink-0">
             <Button
               variant="light"
               size="xs"
@@ -212,8 +240,8 @@ export function TaskDetailModal({
                 <div className="min-w-0 space-y-4">
                   <DetailSection icon={<DetailsIcon />} title={t("taskForm.details")}>
                     {hasContent(task) ? (
-                      // Long details scroll inside this box instead of stretching the modal.
-                      <div className="h-[22rem] overflow-y-auto rounded-lg">
+                      // In the modal, long details scroll inside this box. A page has room for them.
+                      <div className={layout === "modal" ? "h-[22rem] overflow-y-auto rounded-lg" : "rounded-lg"}>
                         <TaskContentViewer value={task.content} attachments={task.attachments} />
                       </div>
                     ) : (
@@ -258,7 +286,7 @@ export function TaskDetailModal({
                             className={`h-2.5 w-2.5 shrink-0 rounded-full ${statusHeaderClass(column?.color ?? "slate")}`}
                             aria-hidden
                           />
-                          {column?.name ?? t("tasks.unknownStatus")}
+                          {column?.name ?? (columnsLoading ? t("common.loading") : t("tasks.unknownStatus"))}
                         </span>
                       </Property>
                       <Property label={t("task.category")}>
@@ -411,7 +439,55 @@ export function TaskDetailModal({
             </Group>
           </>
         ) : null}
-      </Modal>
+    </>
+  );
+
+  return (
+    <>
+      {layout === "page" ? (
+        <>
+          {pageHeader?.(viewSwitch)}
+          <div className="mx-auto flex min-h-0 w-full max-w-[1480px] flex-1 flex-col gap-3 px-4 py-4 sm:px-6 lg:px-8">
+            {content}
+          </div>
+        </>
+      ) : (
+        <Modal.Root
+          opened={taskId !== null}
+          onClose={() => guard(onClose)}
+          size="auto"
+          radius="lg"
+          padding="lg"
+          returnFocus={false}
+          trapFocus={false}
+          // Without scaling: the Modal/Page switch measures itself while the modal opens.
+          transitionProps={{ transition: "fade", duration: 120 }}
+          classNames={{
+            // A large, fixed-size frame: the header and action bar stay put and only the middle scrolls.
+            // Wider when viewing, to fit the change history next to the details.
+            content: `${localMode === "view" ? "w-[min(96vw,90rem)]" : "w-[min(96vw,72rem)]"} !flex flex-col !overflow-hidden`,
+            body: "flex min-h-0 flex-1 flex-col gap-3",
+          }}
+          styles={{ content: { height: `min(${screenHeight(90)}, 60rem)` } }}
+        >
+          <Modal.Overlay />
+          <Modal.Content radius="lg">
+            <Modal.Header className="gap-3">
+              <Modal.Title className="min-w-0 flex-1">
+                {localMode === "edit"
+                  ? t("tasks.editTitle", { noun })
+                  : isSubtask
+                    ? t("tasks.subtaskDetails")
+                    : t("tasks.taskDetails")}
+              </Modal.Title>
+              {/* Not in the title, which names the dialog. */}
+              {viewSwitch}
+              <Modal.CloseButton className="!ml-0" />
+            </Modal.Header>
+            <Modal.Body>{content}</Modal.Body>
+          </Modal.Content>
+        </Modal.Root>
+      )}
       <DiscardChangesModal
         opened={pendingLeave !== null}
         onKeepEditing={() => setPendingLeave(null)}

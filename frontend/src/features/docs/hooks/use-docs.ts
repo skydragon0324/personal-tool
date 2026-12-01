@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 
 import { ApiError, apiClient } from "@/lib/api-client";
 
@@ -8,21 +8,40 @@ import type { DocDetail, DocFilter, DocPage, DocPeople, ShareRole } from "../typ
 
 /** How often an open document checks for other people's changes. */
 const REFRESH_MS = 10_000;
-/** The most task ids the server accepts in one request. */
+const LIST_REFRESH_MS = 30_000;
+/** The most ids the server accepts in one request. */
 const REFERENCE_BATCH = 100;
 
-export function useDocs(show: DocFilter, query: string) {
+export function useDocs(
+  show: DocFilter,
+  query: string,
+  {
+    boardId = null,
+    enabled = true,
+    keepUpdated = false,
+  }: {
+    boardId?: string | null;
+    enabled?: boolean;
+    /** Check for other people's new and renamed documents, for a list that stays open. */
+    keepUpdated?: boolean;
+  } = {},
+) {
   return useQuery({
-    queryKey: docKeys.list(show, query),
-    queryFn: () => apiClient.listDocs(show, query),
+    enabled,
+    queryKey: docKeys.list(boardId, show, query),
+    queryFn: () => apiClient.listDocs(show, query, boardId),
     staleTime: 0,
+    refetchInterval: (list) =>
+      keepUpdated && !isGone(list.state.error) ? LIST_REFRESH_MS : false,
+    refetchOnWindowFocus: keepUpdated,
   });
 }
 
-export function useDoc(docId: string) {
+export function useDoc(docId: string | null) {
   return useQuery({
-    queryKey: docKeys.detail(docId),
-    queryFn: () => apiClient.getDoc(docId),
+    queryKey: docKeys.detail(docId ?? ""),
+    queryFn: () => apiClient.getDoc(docId ?? ""),
+    enabled: docId !== null,
     staleTime: 0,
     // Stop checking once the document is gone or can no longer be opened.
     refetchInterval: (query) => (isGone(query.state.error) ? false : REFRESH_MS),
@@ -30,13 +49,15 @@ export function useDoc(docId: string) {
   });
 }
 
-/** A page's saved content. It is never kept after closing, so a page always opens up to date. */
-export function useDocPage(pageId: string) {
+/** A page and its settings. Its text comes from its live session. */
+export function useDocPage(pageId: string | null) {
   return useQuery({
-    queryKey: docKeys.page(pageId),
-    queryFn: () => apiClient.getDocPage(pageId),
+    queryKey: docKeys.page(pageId ?? ""),
+    queryFn: () => apiClient.getDocPage(pageId ?? ""),
+    enabled: pageId !== null,
     staleTime: 0,
-    gcTime: 0,
+    refetchInterval: (query) => (isGone(query.state.error) ? false : REFRESH_MS),
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -77,28 +98,74 @@ export function useDocRevision(pageId: string, revisionId: string | null) {
   });
 }
 
-/** The current title and status of tasks. Ones the user cannot open are missing from `data`. */
-export function useTaskReferences(taskIds: string[]) {
-  const key = [...new Set(taskIds)].sort().join(",");
+/** Loads things by id, and keeps them up to date. Ones the user cannot open are left out. */
+function useReferences<T extends { id: string }>(
+  wantedIds: string[],
+  queryKey: (ids: string[]) => readonly unknown[],
+  load: (ids: string[]) => Promise<T[]>,
+) {
+  const key = [...new Set(wantedIds)].sort().join(",");
   const ids = useMemo(() => (key ? key.split(",") : []), [key]);
   return useQuery({
-    queryKey: docKeys.taskReferences(ids),
+    queryKey: queryKey(ids),
     queryFn: async () => {
       const batches: string[][] = [];
       for (let start = 0; start < ids.length; start += REFERENCE_BATCH) {
         batches.push(ids.slice(start, start + REFERENCE_BATCH));
       }
-      const results = await Promise.all(
-        batches.map((batch) => apiClient.getTaskReferences(batch)),
-      );
-      return new Map(results.flat().map((task) => [task.id, task]));
+      const results = await Promise.all(batches.map(load));
+      return new Map(results.flat().map((item) => [item.id, item]));
     },
     enabled: ids.length > 0,
     staleTime: 0,
     refetchInterval: REFRESH_MS,
     refetchOnWindowFocus: true,
-    // Adding a task to the page must not make the others flicker.
+    // Adding one to the page must not make the others flicker.
     placeholderData: (previous) => previous,
+  });
+}
+
+/** The current title and status of tasks. */
+export function useTaskReferences(taskIds: string[]) {
+  return useReferences(taskIds, docKeys.taskReferences, apiClient.getTaskReferences);
+}
+
+/** The current title and document of pages. */
+export function usePageReferences(pageIds: string[]) {
+  return useReferences(pageIds, docKeys.pageReferences, apiClient.getPageReferences);
+}
+
+/** Pages by page or document title, or the latest edited ones. */
+export function usePageSearch(query: string, enabled: boolean) {
+  return useQuery({
+    queryKey: docKeys.pageSearch(query),
+    queryFn: () => apiClient.searchDocPages(query),
+    enabled,
+    staleTime: 0,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** The tasks related to a page, mentioned in its text or linked by hand. */
+export function usePageTasks(pageId: string) {
+  return useQuery({
+    queryKey: docKeys.pageTasks(pageId),
+    queryFn: () => apiClient.listDocPageTasks(pageId),
+    staleTime: 0,
+    refetchInterval: REFRESH_MS,
+  });
+}
+
+/** Links a page and a task by hand, or removes that link. */
+export function useLinkPageTask() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ pageId, taskId, linked }: { pageId: string; taskId: string; linked: boolean }) =>
+      apiClient.setDocPageTask(pageId, taskId, linked),
+    onSettled: (_result, _error, { pageId, taskId }) => {
+      void queryClient.invalidateQueries({ queryKey: docKeys.pageTasks(pageId) });
+      return queryClient.invalidateQueries({ queryKey: docKeys.forTask(taskId) });
+    },
   });
 }
 
@@ -129,12 +196,23 @@ export function useDocMutations() {
     queryClient.setQueryData(docKeys.people(docId), people);
   }
 
+  function storePage(page: DocPage) {
+    queryClient.setQueryData(docKeys.page(page.id), page);
+    return refresh(page.doc_id);
+  }
+
   function refresh(docId: string) {
     void queryClient.invalidateQueries({ queryKey: docKeys.lists });
     return queryClient.invalidateQueries({ queryKey: docKeys.detail(docId) });
   }
 
-  const create = useMutation({ mutationFn: apiClient.createDoc, onSuccess: store });
+  // It may have been created even so, if only the reply was lost.
+  const refreshLists = () => void queryClient.invalidateQueries({ queryKey: docKeys.lists });
+  const create = useMutation({
+    mutationFn: apiClient.createDoc,
+    onSuccess: store,
+    onError: refreshLists,
+  });
   const rename = useMutation({
     mutationFn: ({ docId, title }: { docId: string; title: string }) =>
       apiClient.updateDoc(docId, { title }),
@@ -149,6 +227,48 @@ export function useDocMutations() {
     mutationFn: ({ docId, archived }: { docId: string; archived: boolean }) =>
       archived ? apiClient.archiveDoc(docId) : apiClient.restoreDoc(docId),
     onSuccess: store,
+  });
+  const updateSettings = useMutation({
+    mutationFn: ({
+      docId,
+      ...settings
+    }: {
+      docId: string;
+      is_wiki?: boolean;
+      is_protected?: boolean;
+    }) => apiClient.updateDocSettings(docId, settings),
+    onSuccess: (doc) => {
+      store(doc);
+      return queryClient.invalidateQueries({ queryKey: docKeys.pages });
+    },
+  });
+  const applyTypography = useMutation({
+    mutationFn: ({
+      docId,
+      ...typography
+    }: { docId: string } & Parameters<typeof apiClient.applyDocTypography>[1]) =>
+      apiClient.applyDocTypography(docId, typography),
+    onSuccess: (doc) => {
+      store(doc);
+      return queryClient.invalidateQueries({ queryKey: docKeys.pages });
+    },
+  });
+  const saveTemplate = useMutation({
+    mutationFn: ({
+      docId,
+      ...template
+    }: { docId: string } & Parameters<typeof apiClient.createDocTemplate>[1]) =>
+      apiClient.createDocTemplate(docId, template),
+    onSuccess: store,
+  });
+  const createFromTemplate = useMutation({
+    mutationFn: ({
+      templateId,
+      ...doc
+    }: { templateId: string } & Parameters<typeof apiClient.createDocFromTemplate>[1]) =>
+      apiClient.createDocFromTemplate(templateId, doc),
+    onSuccess: store,
+    onError: refreshLists,
   });
   const setFavorite = useMutation({
     mutationFn: ({ docId, favorite }: { docId: string; favorite: boolean }) =>
@@ -177,11 +297,13 @@ export function useDocMutations() {
       docId,
       title,
       parentId,
+      content,
     }: {
       docId: string;
       title: string;
       parentId: string | null;
-    }) => apiClient.createDocPage(docId, { title, parent_page_id: parentId }),
+      content?: DocPage["content"];
+    }) => apiClient.createDocPage(docId, { title, parent_page_id: parentId, content }),
     // Wait for the new tree, so the new page is in it when it opens.
     onSuccess: (page) => refresh(page.doc_id),
   });
@@ -201,6 +323,53 @@ export function useDocMutations() {
     }) => apiClient.moveDocPage(pageId, { parent_page_id: parentId, position }),
     onSuccess: store,
   });
+  const addFromTemplate = useMutation({
+    mutationFn: ({
+      docId,
+      templateId,
+      parentId,
+    }: {
+      docId: string;
+      templateId: string;
+      parentId: string | null;
+    }) =>
+      apiClient.addPagesFromTemplate(docId, {
+        template_id: templateId,
+        parent_page_id: parentId,
+      }),
+    onSuccess: (page) => refresh(page.doc_id),
+  });
+  const movePageToDoc = useMutation({
+    mutationFn: ({
+      pageId,
+      docId,
+      parentId,
+    }: {
+      pageId: string;
+      docId: string;
+      parentId: string | null;
+    }) => apiClient.moveDocPageToDoc(pageId, { doc_id: docId, parent_page_id: parentId }),
+    onSuccess: async (doc) => {
+      store(doc);
+      // Also the document it came from, and links that show the page's document.
+      await queryClient.invalidateQueries({ queryKey: docKeys.pages });
+      void queryClient.invalidateQueries({ queryKey: docKeys.details });
+      void queryClient.invalidateQueries({ queryKey: docKeys.allPageReferences });
+    },
+  });
+  const updatePageSettings = useMutation({
+    mutationFn: ({
+      pageId,
+      ...settings
+    }: { pageId: string } & Parameters<typeof apiClient.updateDocPageSettings>[1]) =>
+      apiClient.updateDocPageSettings(pageId, settings),
+    onSuccess: storePage,
+  });
+  const setPageProtected = useMutation({
+    mutationFn: ({ pageId, isProtected }: { pageId: string; isProtected: boolean }) =>
+      apiClient.setDocPageProtected(pageId, isProtected),
+    onSuccess: storePage,
+  });
   const deletePage = useMutation({
     mutationFn: ({ pageId, children }: { pageId: string; children: "move" | "delete" }) =>
       apiClient.deleteDocPage(pageId, children),
@@ -219,30 +388,34 @@ export function useDocMutations() {
     addPage,
     duplicatePage,
     movePage,
+    movePageToDoc,
+    addFromTemplate,
+    updatePageSettings,
+    setPageProtected,
     deletePage,
+    updateSettings,
+    applyTypography,
+    saveTemplate,
+    createFromTemplate,
     refresh,
   };
 }
 
-/** Updates what is shown elsewhere after a page is saved. */
+/** Call after a page was saved without its live session. */
 export function useStoreSavedPage() {
   const queryClient = useQueryClient();
-  return useMemo(
-    () => (page: DocPage) => {
-      queryClient.setQueryData<DocDetail>(docKeys.detail(page.doc_id), (doc) =>
-        doc && {
-          ...doc,
-          pages: doc.pages.map((item) =>
-            // A slower, older reply must not undo a newer one.
-            item.id === page.id && item.version < page.version
-              ? { ...item, title: page.title, version: page.version }
-              : item,
-          ),
-        },
-      );
-      void queryClient.invalidateQueries({ queryKey: docKeys.lists });
-      void queryClient.invalidateQueries({ queryKey: docKeys.revisions(page.id) });
-      void queryClient.invalidateQueries({ queryKey: docKeys.taskPages });
+  return useCallback(
+    (page: DocPage) => {
+      queryClient.setQueryData(docKeys.page(page.id), page);
+      for (const queryKey of [
+        docKeys.lists,
+        docKeys.detail(page.doc_id),
+        docKeys.revisions(page.id),
+        docKeys.taskPages,
+        docKeys.allPageReferences,
+      ]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
     },
     [queryClient],
   );

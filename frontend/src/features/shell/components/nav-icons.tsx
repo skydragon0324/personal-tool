@@ -6,7 +6,6 @@ export type NavIconName =
   | "reports"
   | "today"
   | "boards"
-  | "docs"
   | "plans"
   | "notepad"
   | "schedule"
@@ -45,7 +44,6 @@ const PATHS: Record<NavIconName, JSX.Element> = {
       <rect x="14" y="5" width="7" height="9" rx="1.500" />
     </>
   ),
-  docs: <path d="M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6" />,
   plans: (
     <>
       <rect x="4" y="4" width="16" height="16" rx="2" />

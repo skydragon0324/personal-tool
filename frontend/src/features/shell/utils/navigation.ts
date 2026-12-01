@@ -15,9 +15,12 @@ export function isBoardsPath(pathname: string | null): boolean {
   return pathname === "/boards" || pathname.startsWith("/boards/");
 }
 
+// A board, or anything in its Documents tab.
+const BOARD_PATH = /^\/boards\/([^/]+)(?:\/documents(?:\/.*)?)?$/;
+
 export function isBoardDetailPath(pathname: string | null): boolean {
   if (!pathname) return false;
-  return /^\/boards\/[^/]+$/.test(pathname);
+  return BOARD_PATH.test(pathname);
 }
 
 export function isBoardsIndexPath(pathname: string | null): boolean {
@@ -39,5 +42,5 @@ export function sectionFromPath(pathname: string | null): AppSection {
 
 export function boardIdFromPath(pathname: string | null): string | undefined {
   if (!isBoardDetailPath(pathname) || !pathname) return undefined;
-  return pathname.match(/^\/boards\/([^/]+)$/)?.[1];
+  return pathname.match(BOARD_PATH)?.[1];
 }

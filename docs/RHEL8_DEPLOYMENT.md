@@ -45,6 +45,7 @@ Browser
 NGINX
    |-- /assets/*, pages --> files in /var/www/personal-tool/current
    `-- /api/*           --> FastAPI (uvicorn), 127.0.0.1:8000
+       (/api/v1/live/* over WebSocket, for editing documents together)
                                |-- PostgreSQL, 127.0.0.1:5432
                                `-- uploads, /var/lib/personal-tool/uploads
 ```
@@ -168,7 +169,12 @@ sudoedit /opt/personal-tool/backend/.env
 ```
 
 ```dotenv
-DATABASE_URL=postgresql://personal_tool:URL_ENCODED_PASSWORD@127.0.0.1:5432/personal_tool
+PG_HOST=127.0.0.1
+PG_PORT=5432
+PG_USER=personal_tool
+PG_PASSWORD='YOUR_PASSWORD'
+PG_DATABASE=personal_tool
+PG_SCHEMA=public
 PUBLIC_BASE_URL=https://tasks.example.com
 CORS_ORIGINS=https://tasks.example.com
 ENVIRONMENT=production
@@ -180,7 +186,10 @@ SESSION_TTL_DAYS=30
 
 | Setting | Meaning |
 |---|---|
-| `DATABASE_URL` | Percent-encode special characters in the password. For example, `@` becomes `%40` and `/` becomes `%2F`. |
+| `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_DATABASE` | How to connect to PostgreSQL |
+| `PG_PASSWORD` | Keep the single quotes. Do not percent-encode the password. If it contains `'` or `\`, put a `\` before each one. |
+| `PG_SCHEMA` | `public`, unless the app shares a database with other projects. Do not change it on a server that already has data: the app would start with an empty schema. |
+| `DATABASE_URL` | Optional. **Existing servers can keep using it.** When it is set, all the `PG_` settings are ignored. Percent-encode special characters in its password. |
 | `PUBLIC_BASE_URL` | The address browsers use for the API, without a slash at the end. File links are made from it. |
 | `CORS_ORIGINS` | The exact addresses of the web app, separated by commas. Never use `*`. |
 | `ENVIRONMENT` | Always `production`. `development` shows internal error details to users. |
@@ -201,7 +210,7 @@ sudo -u personal-tool env PYTHONDONTWRITEBYTECODE=1 /opt/personal-tool/venv/bin/
 sudo -u personal-tool env PYTHONDONTWRITEBYTECODE=1 /opt/personal-tool/venv/bin/alembic current
 ```
 
-The second command should show `(head)`. For this release, that is `025_remove_task_recurrence`. Moving from Next.js to Vite did not change the database.
+The second command should show `(head)`. For this release, that is `027_docs_live`. `026_docs` and `027_docs_live` add the tables and columns for documents. They do not change tasks or boards. `027_docs_live` keeps every existing page and version, and fills in who wrote and edited each page. **Undoing it deletes data:** see [step 21](#21-rollback).
 
 ## 9. Backend service
 
@@ -220,7 +229,7 @@ sudo systemctl enable --now personal-tool-backend
 curl -fsS http://127.0.0.1:8000/api/v1/health       # {"status":"ok"}
 ```
 
-It uses one worker process. Before adding more with `--workers`, check the server's memory and PostgreSQL's connection limit. Each worker can open up to 15 connections with the app's current settings.
+It uses one worker process. **Keep one if you use documents.** With more, edits are still saved and combined through the database, but people only see each other's names and cursors when they are connected to the same worker, and they see each other's edits a little later. Before adding more with `--workers`, also check the server's memory and PostgreSQL's connection limit. Each worker can open up to 15 connections with the app's current settings.
 
 ## 10. Build the frontend
 
@@ -323,6 +332,7 @@ sudo systemctl reload nginx
 | Address | What NGINX does |
 |---|---|
 | `/api/...` | Sends the request to FastAPI and keeps the full path. Uploads can be up to 11 MB, which leaves room for a 10 MiB file and the rest of the form. |
+| `/api/v1/live/...` | Sends the WebSocket connection for editing documents to FastAPI, and keeps it open. **Without this rule, document pages never load.** |
 | `/assets/...` | Sends the built file, which browsers can keep for a year. **A missing file returns 404, not `index.html`.** Open tabs need this to find out that a new version is available. |
 | `/index.html` and app pages | Sends `index.html`, which browsers check for changes each time. This is the **SPA fallback**: it makes `/boards/<id>` work when someone opens or refreshes it. |
 | Other files, such as `/favicon.ico` | Sends the file |
@@ -412,8 +422,9 @@ In a browser:
 4. Upload an image and a document. Open both, and try the image slideshow.
 5. Open a board's address directly in a new tab, then refresh it.
 6. Try the filters, search, calendar and reports.
-7. Check the app on a phone.
-8. Look for errors in the browser's developer tools.
+7. Open a board that you share with another user. In its **Documents** tab, create a document and type in it until it says **Saved**. Open the same page as that user in another browser. Check that each of you sees the other's name and typing.
+8. Check the app on a phone.
+9. Look for errors in the browser's developer tools.
 
 ## 17. Logs
 
@@ -492,6 +503,21 @@ Users cannot use the app during a full update, so choose a quiet time.
 
 If someone already has the app open, it may ask for an old file that no longer exists. NGINX returns 404, and the app reloads the page to get the new version. To prevent endless reloads, it does this automatically at most once every 10 seconds, then shows a **Reload the page** button. **Unsaved changes on that page can be lost.** If the new API does not work with the old frontend, ask users to save their work and reload.
 
+Edits to documents are different: they are kept in the browser until the server has saved them. They survive the update, and are saved when the page connects again.
+
+### Updating to live documents (migration `027_docs_live`)
+
+This update needs all four of these, or documents will not open:
+
+1. **The new Python package, `pycrdt`.** The `pip install` command in step 5 installs it. Servers without internet access need the new version of `packages/rhel8-python3.11`.
+2. **The migration**, with `alembic upgrade head`. Back up the database first.
+3. **The new NGINX rule for `/api/v1/live/`**, in `personal-tool-locations.conf`. Copy the file to `/etc/nginx/snippets/`, then run `sudo nginx -t && sudo systemctl reload nginx`. If you have another proxy in front of NGINX, it must also allow WebSocket connections.
+4. **The new frontend, published straight after the backend.** Both must have the same version of the document format (now 3). While they differ, documents cannot be edited, and the app asks people to reload. Browser tabs that are still open with the old version must be reloaded too. This way, an old version can never remove blocks or icons that it does not know.
+
+`CORS_ORIGINS` must include the exact address people use, because live connections are only accepted from there.
+
+Ask people to finish editing documents and check that they say **Saved** before the update. Edits from the old version that were not saved go in the page's **History** the next time that person opens the page in the same browser.
+
 ### Moving an existing server from Next.js to this version
 
 1. Back up everything, including the old service file and NGINX configuration. Keep a copy of the whole old frontend folder, with its `node_modules` and `.next`, for a rollback. Do not change the database.
@@ -522,9 +548,11 @@ sudo cat /var/backups/personal-tool/database-STAMP.dump | \
   sudo -u postgres pg_restore --exit-on-error --no-owner --role=personal_tool --dbname=personal_tool_restored
 ```
 
-Check the restored data. Extract the matching uploads to a new folder and check its owner, mode and SELinux type. Update `DATABASE_URL` and add a matching line to `pg_hba.conf`. For the uploads, either update both `UPLOAD_DIR` and `ReadWritePaths`, or rename the folders without deleting any. Check out the matching code, start the API and run the checks. Keep the old database and files until everything works. **Practise this on a separate server before you need it.**
+Check the restored data. Extract the matching uploads to a new folder and check its owner, mode and SELinux type. Update `PG_DATABASE` (or `DATABASE_URL`, if you use it) and add a matching line to `pg_hba.conf`. For the uploads, either update both `UPLOAD_DIR` and `ReadWritePaths`, or rename the folders without deleting any. Check out the matching code, start the API and run the checks. Keep the old database and files until everything works. **Practise this on a separate server before you need it.**
 
-**Back to Next.js:** this migration did not change the database or existing API behaviour. Restore the saved Next.js frontend folder, service file and NGINX configuration. Start the frontend service, run `nginx -t` and reload NGINX. The old frontend uses Node.js 12 and Next.js 12, and **neither gets security updates**, so use it only for a short time. The last Next.js version is commit `9dc7ace`, and its guide is still in Git: `git show 9dc7ace:RHEL8_FRONTEND_DEPLOYMENT.md`.
+**Documents (`027_docs_live`):** its downgrade was tested on a copy of test data. It kept every page, its text, and the versions that were there before. **It deletes everything that was added with it:** synced blocks (and what is written in them), templates, icons, covers, subtitles, page styles, protection, wiki labels, contributors, the passages and assignees of comments, and links between tasks and pages that were made by hand. The previous version of the app also **cannot show columns, toggles, banners and the other new blocks, and may remove them from a page when someone edits it**. So restore the backup instead, unless no one has used the new features yet.
+
+**Back to Next.js:** restoring the files is not enough if documents have been used, because the old app does not have them. The move itself did not change the database or existing API behaviour. To go back, restore the saved Next.js frontend folder, service file and NGINX configuration. Start the frontend service, run `nginx -t` and reload NGINX. The old frontend uses Node.js 12 and Next.js 12, and **neither gets security updates**, so use it only for a short time. The last Next.js version is commit `9dc7ace`, and its guide is still in Git: `git show 9dc7ace:RHEL8_FRONTEND_DEPLOYMENT.md`.
 
 ## 22. Troubleshooting
 
@@ -536,6 +564,8 @@ Check the restored data. Extract the matching uploads to a new folder and check 
 | **Access denied** | Run `sudo ausearch -m AVC -ts recent` and `ls -Z`. Fix the file's type or use the right setting. Do not create a rule from `audit2allow` without understanding what it allows. |
 | **Refreshing a page returns 404** | The SPA fallback is missing. Check `location /` in the NGINX configuration. |
 | **Blank page, or scripts with the wrong type (`text/html`)** | Check that the whole version was copied, and that a missing `/assets/` file returns 404 |
+| **Document pages keep loading, or always say Offline** | Check that NGINX has the `/api/v1/live/` rule with its `Upgrade` and `Connection` lines, and that any other proxy allows WebSocket connections. In the API's environment, `python -c "import websockets, pycrdt"` must work. |
+| **A document says the server doesn't accept live editing from this address** | `CORS_ORIGINS` must exactly match the address in the browser. Restart the API after changing it. |
 | **403 Forbidden for pages** | Check the folder permissions, where `current` points, and the SELinux types |
 | **The browser uses the wrong API address, or port 8000** | `VITE_API_URL` was wrong or missing. Build and publish the frontend again. |
 | **The build says `NEXT_PUBLIC_API_URL` is no longer used** | Rename it to `VITE_API_URL` |
@@ -545,7 +575,7 @@ Check the restored data. Extract the matching uploads to a new folder and check 
 | **Sign-in works, but the next page asks you to sign in again** | Use HTTPS. Check `COOKIE_SECURE`, the cookies in the browser, and whether the app and API are on the same site. |
 | **Images and files do not open** | Check `PUBLIC_BASE_URL`, then the upload folder and its permissions |
 | **413 when uploading** | If the response is HTML, check `client_max_body_size` in NGINX. If it is JSON, check `MAX_UPLOAD_BYTES`. |
-| **Database sign-in fails** | Check `DATABASE_URL`, including percent-encoding, and the order of the lines in `pg_hba.conf` |
+| **Database sign-in fails** | Check the `PG_` settings. If `DATABASE_URL` is also set, only that is used, and its password must be percent-encoded. Then check the order of the lines in `pg_hba.conf` |
 | **The new version does not appear** | Check `readlink /var/www/personal-tool/current`, then reload the page. `index.html` must have `Cache-Control: no-cache`. |
 | **Fonts look different** | The browser could not reach Google Fonts. The app still works, with other fonts. |
 

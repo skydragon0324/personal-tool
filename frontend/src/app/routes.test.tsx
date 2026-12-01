@@ -9,6 +9,8 @@ import { stubGlobal, unstubAllGlobals } from "@/test/stub-globals";
 import { routes } from "./routes";
 
 const mockShellMounted = jest.fn();
+const mockBoardMounted = jest.fn();
+const mockDocsMounted = jest.fn();
 
 jest.mock("@/features/shell/components/providers", () => ({
   Providers: ({ children }: { children: ReactNode }) => children,
@@ -39,14 +41,34 @@ jest.mock("@/pages/reports", () => ({ __esModule: true, default: () => "reports 
 jest.mock("@/pages/notepad", () => ({ __esModule: true, default: () => "notepad page" }));
 jest.mock("@/pages/schedule", () => ({ __esModule: true, default: () => "schedule page" }));
 jest.mock("@/pages/plans/index", () => ({ __esModule: true, default: () => "plans page" }));
-jest.mock("@/pages/docs/index", () => ({ __esModule: true, default: () => "docs page" }));
 jest.mock("@/pages/boards/index", () => ({ __esModule: true, default: () => "boards page" }));
 // The real board and plan pages, with their content replaced by the id they receive.
 jest.mock("@/features/board/components/board-page", () => ({
-  BoardPage: ({ boardId }: { boardId: string }) => `board ${boardId}`,
+  BoardPage: function MockBoard({
+    boardId,
+    showDocuments,
+    docId,
+    pageId,
+  }: {
+    boardId: string;
+    showDocuments: boolean;
+    docId: string | null;
+    pageId: string | null;
+  }) {
+    useEffect(() => {
+      mockBoardMounted(boardId);
+    }, [boardId]);
+    return `board ${boardId}${showDocuments ? ` documents ${docId} ${pageId}` : ""}`;
+  },
 }));
-jest.mock("@/features/docs/components/doc-view", () => ({
-  DocView: ({ docId, pageId }: { docId: string; pageId: string | null }) => `doc ${docId} page ${pageId}`,
+jest.mock("@/features/docs/components/docs-page", () => ({
+  DocsPage: function MockDocs({ docId, pageId }: { docId: string | null; pageId: string | null }) {
+    useEffect(() => mockDocsMounted(), []);
+    return `docs ${docId} page ${pageId}`;
+  },
+}));
+jest.mock("@/features/tasks/components/task-page", () => ({
+  TaskPage: ({ taskId }: { taskId: string }) => `task ${taskId}`,
 }));
 jest.mock("@/features/plans/components/plan-detail-page", () => ({
   PlanDetailPage: ({ planId }: { planId: string }) => {
@@ -66,6 +88,8 @@ afterEach(unstubAllGlobals);
 beforeEach(() => {
   stubGlobal("Request", RequestStub);
   mockShellMounted.mockClear();
+  mockBoardMounted.mockClear();
+  mockDocsMounted.mockClear();
   // ScrollRestoration scrolls the window, which jsdom does not support.
   window.scrollTo = jest.fn() as typeof window.scrollTo;
 });
@@ -79,13 +103,17 @@ describe("routes", () => {
     ["/reports", "reports page"],
     ["/notepad", "notepad page"],
     ["/schedule", "schedule page"],
-    ["/docs", "docs page"],
-    ["/docs/doc-1", "doc doc-1 page null"],
-    ["/docs/doc-1/pages/page-1", "doc doc-1 page page-1"],
+    ["/docs", "docs null page null"],
+    ["/docs/doc-1", "docs doc-1 page null"],
+    ["/docs/doc-1/pages/page-1", "docs doc-1 page page-1"],
+    ["/tasks/task-1?edit=1", "task task-1"],
     ["/plans", "plans page"],
     ["/plans/plan-1", "plan plan-1"],
     ["/boards", "boards page"],
     ["/boards/board-1?task=t1", "board board-1"],
+    ["/boards/board-1/documents", "board board-1 documents null null"],
+    ["/boards/board-1/documents/d1", "board board-1 documents d1 null"],
+    ["/boards/board-1/documents/d1/pages/p1", "board board-1 documents d1 p1"],
   ])("opens %s directly, inside the workspace", async (path, text) => {
     open(path);
     expect(await screen.findByText(text)).toBe(screen.getByTestId("shell"));
@@ -114,6 +142,36 @@ describe("routes", () => {
     await act(() => router.navigate("/boards/board-2"));
     expect(await screen.findByText("board board-2")).toBeInTheDocument();
     expect(mockShellMounted).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the board open when moving to its Documents tab and back, but not for another board", async () => {
+    const router = open("/boards/board-1");
+    await screen.findByText("board board-1");
+    for (const [path, shown] of [
+      ["", "null null"],
+      ["/d1", "d1 null"],
+      ["/d1/pages/p1", "d1 p1"],
+      ["/d2/pages/p2", "d2 p2"],
+    ]) {
+      await act(() => router.navigate(`/boards/board-1/documents${path}`));
+      expect(await screen.findByText(`board board-1 documents ${shown}`)).toBeInTheDocument();
+    }
+    await act(() => router.navigate(-4));
+    expect(await screen.findByText("board board-1")).toBeInTheDocument();
+    expect(mockBoardMounted).toHaveBeenCalledTimes(1);
+    await act(() => router.navigate("/boards/board-2/documents"));
+    expect(await screen.findByText("board board-2 documents null null")).toBeInTheDocument();
+    expect(mockBoardMounted.mock.calls).toEqual([["board-1"], ["board-2"]]);
+  });
+
+  it("keeps the Documents page open when moving between documents", async () => {
+    const router = open("/docs");
+    await screen.findByText("docs null page null");
+    await act(() => router.navigate("/docs/d1"));
+    await act(() => router.navigate("/docs/d1/pages/p1"));
+    await act(() => router.navigate("/docs/d2/pages/p2"));
+    expect(await screen.findByText("docs d2 page p2")).toBeInTheDocument();
+    expect(mockDocsMounted).toHaveBeenCalledTimes(1);
   });
 
   it("announces the title of each page opened after the first one", async () => {

@@ -48,6 +48,7 @@ TASK_ASSIGNED = "task_assigned"
 TASK_OVERDUE = "task_overdue"
 DOC_SHARED = "doc_shared"
 DOC_MENTION = "doc_mention"
+DOC_ASSIGNED = "doc_assigned"
 # Notices about a task that the user acts on (remind later, complete, close).
 TASK_ALERT_KINDS = (TASK_REMINDER, TASK_OVERDUE)
 
@@ -505,6 +506,23 @@ def notify_doc_mention(
         body=f"{author_name} mentioned you in a comment",
         body_key="doc_mention",
         body_params={"name": author_name},
+        doc_id=doc.id,
+        doc_page_id=page.id,
+    )
+
+
+def notify_doc_assigned(
+    db: Session, user_id: uuid.UUID, doc: Doc, page: DocPage, assigner_name: str
+) -> None:
+    _notify_event(
+        db,
+        user_id,
+        DOC_ASSIGNED,
+        page.id,
+        title=page.title[:200],
+        body=f"{assigner_name} assigned a comment to you",
+        body_key="doc_assigned",
+        body_params={"name": assigner_name},
         doc_id=doc.id,
         doc_page_id=page.id,
     )

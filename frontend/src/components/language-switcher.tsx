@@ -2,6 +2,7 @@ import { ActionIcon, Menu } from "@mantine/core";
 
 import { LANGUAGES, LOCALES, t } from "@/i18n";
 import { useLanguage } from "@/i18n/provider";
+import { confirmDiscardChanges } from "@/lib/unsaved-changes";
 
 /** A compact language menu, sized to sit next to the theme toggle. */
 export function LanguageSwitcher() {
@@ -20,7 +21,10 @@ export function LanguageSwitcher() {
           <Menu.Item
             key={option.value}
             lang={option.value === "en" ? "en" : LOCALES[option.value].bcp47}
-            onClick={() => setLanguage(option.value)}
+            onClick={() => {
+              // Changing the language starts every page again, which clears forms.
+              if (option.value !== language && confirmDiscardChanges()) setLanguage(option.value);
+            }}
             rightSection={option.value === language ? "✓" : null}
             aria-current={option.value === language ? "true" : undefined}
           >

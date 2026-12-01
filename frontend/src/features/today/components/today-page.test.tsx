@@ -21,6 +21,9 @@ jest.mock("@/components/link", () => ({
     createElement("a", { href }, children),
 }));
 
+const mockPush = jest.fn();
+jest.mock("@/lib/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
+
 jest.mock("@/lib/dates", () => {
   const actual = jest.requireActual<typeof import("@/lib/dates")>("@/lib/dates");
   return {

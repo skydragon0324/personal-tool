@@ -55,10 +55,24 @@ export function ancestorIds(pages: readonly DocPageSummary[], pageId: string): s
   return found;
 }
 
-export function docHref(docId: string): string {
-  return `/docs/${docId}`;
+/** The main Documents page. Its addresses also work for people who are not on a document's board. */
+export const DOCS_BASE = "/docs";
+
+/** A board's Documents tab. Its documents open below this address. */
+export function boardDocsHref(boardId: string): string {
+  return `/boards/${boardId}/documents`;
 }
 
-export function pageHref(docId: string, pageId: string): string {
-  return `/docs/${docId}/pages/${pageId}`;
+/** Shows the whole list instead of opening the first document. */
+export function docListHref(base: string): string {
+  return `${base}?view=list`;
+}
+
+/** With `base`, the document opens there instead. See `useDocsBase`. */
+export function docHref(docId: string, base = DOCS_BASE): string {
+  return `${base}/${docId}`;
+}
+
+export function pageHref(docId: string, pageId: string, base = DOCS_BASE): string {
+  return `${base}/${docId}/pages/${pageId}`;
 }

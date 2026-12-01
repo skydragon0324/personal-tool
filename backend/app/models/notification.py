@@ -30,7 +30,8 @@ class Notification(Base):
         UniqueConstraint("user_id", "dedupe_key", name="uq_notifications_user_dedupe"),
         CheckConstraint(
             "kind IN ('daily_digest', 'schedule_start', 'task_reminder', 'board_shared', "
-            "'task_assigned', 'task_overdue', 'doc_shared', 'doc_mention')",
+            "'task_assigned', 'task_overdue', 'doc_shared', 'doc_mention', "
+            "'doc_assigned')",
             name="ck_notifications_kind",
         ),
         Index("ix_notifications_user_fire", "user_id", "fire_at"),

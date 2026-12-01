@@ -54,7 +54,7 @@ The install stops if Node.js, npm or a package does not meet its version require
 
 ```bash
 docker compose up -d
-# DATABASE_URL=postgresql://todo:todo@localhost:5432/daily_todo
+# In backend/.env: PG_PORT=5432, PG_USER=todo, PG_PASSWORD=todo, PG_DATABASE=daily_todo
 ```
 
 **Option B — Project-local Postgres** (already used if `.pgdata` exists on port 5433)
@@ -62,7 +62,7 @@ docker compose up -d
 ```bash
 # Start (Windows example)
 & "C:\Program Files\PostgreSQL\14\bin\pg_ctl.exe" -D ".pgdata" -l ".pgdata/logfile" start
-# DATABASE_URL=postgresql://todo:todo@127.0.0.1:5433/daily_todo
+# In backend/.env: PG_HOST=127.0.0.1, PG_PORT=5433, and your own user, password and database
 ```
 
 ### 2. Backend
@@ -75,7 +75,16 @@ pip install -r requirements.txt
 copy .env.example .env          # Windows (macOS and Linux: cp .env.example .env)
 ```
 
-In `backend/.env`, set `DATABASE_URL` and `CORS_ORIGINS`. If `DATABASE_URL` appears twice, check which one you need, because **the last one is used**. Then run:
+In `backend/.env`, set the database and `CORS_ORIGINS`:
+
+| Setting | Meaning |
+|---|---|
+| `PG_HOST`, `PG_PORT` | Where PostgreSQL is |
+| `PG_USER`, `PG_PASSWORD` | The database sign-in. Put single quotes around a password with special characters. Do not percent-encode it. |
+| `PG_DATABASE` | The database's name |
+| `PG_SCHEMA` | `public`, unless the app shares a database with other projects. Then give it its own schema, using lowercase letters, numbers and `_`. Only that schema is used, and `alembic upgrade head` creates it if it is missing. **Changing this later does not move your data:** the app starts with an empty schema. |
+
+You can still use one `DATABASE_URL` instead. **When it is set, all the `PG_` settings are ignored**, so remove it to use them. Settings in the terminal's environment come before the ones in the file. Then run:
 
 ```bash
 alembic upgrade head
@@ -135,7 +144,7 @@ There is no `npm start`, because NGINX serves the built app in production. See [
 
 ### Backend
 
-Backend tests **must** use a dedicated database. They never fall back to `DATABASE_URL`.
+Backend tests **must** use a dedicated database. They never use the app's own database.
 
 1. Create a separate database (do not reuse the development database):
 
@@ -143,10 +152,9 @@ Backend tests **must** use a dedicated database. They never fall back to `DATABA
 CREATE DATABASE daily_todo_test;
 ```
 
-2. Set `TEST_DATABASE_URL` in `backend/.env`. It must point at a different database than `DATABASE_URL`:
+2. Set `TEST_DATABASE_URL` in `backend/.env`. It must be a different database from the one the app uses, even if `PG_SCHEMA` is different:
 
 ```
-DATABASE_URL=postgresql://todo:todo@127.0.0.1:5433/daily_todo
 TEST_DATABASE_URL=postgresql://todo:todo@127.0.0.1:5433/daily_todo_test
 ```
 
@@ -157,9 +165,9 @@ cd backend
 pytest app/tests -v
 ```
 
-If `TEST_DATABASE_URL` is missing or identical to `DATABASE_URL`, pytest stops immediately with an error. Test commits are rolled back so they cannot leak into other tests or the development database. Existing development data is never deleted automatically.
+If `TEST_DATABASE_URL` is missing, or is the app's own database, pytest stops immediately with an error. Test commits are rolled back so they cannot leak into other tests or the development database. Existing development data is never deleted automatically.
 
-Do not use your normal `DATABASE_URL` as `TEST_DATABASE_URL`. If `DATABASE_URL` appears twice in `backend/.env`, check which database each line uses before changing anything. The tests also save uploaded files, so set `UPLOAD_DIR` to a temporary folder when you run them.
+The tests also save uploaded files, so set `UPLOAD_DIR` to a temporary folder when you run them.
 
 **Known failure:** `test_every_api_error_message_has_a_code` failed before the migration and still does. See [Upgrade recommendations](docs/UPGRADE_RECOMMENDATIONS.md#4-testing).
 
@@ -181,6 +189,15 @@ cd backend
 python scripts/generate_api_docs.py
 ```
 
+## Documents
+
+People edit documents together over a WebSocket (`/api/v1/live/`), using Yjs in the browser and [pycrdt](https://github.com/y-crdt/pycrdt) in the backend. No other service is needed.
+
+- **After getting this version:** install the backend's `requirements.txt` again (it now includes `pycrdt`), run `alembic upgrade head`, and run `npm ci` in `frontend/`. Back up the database first. Undoing migration `027_docs_live` [deletes data](docs/RHEL8_DEPLOYMENT.md#21-rollback).
+- **With NGINX or another proxy:** it must allow WebSocket connections to `/api/v1/live/`. See the [deployment guide](docs/RHEL8_DEPLOYMENT.md#13-nginx-and-https).
+- **When adding a kind of block, formatting or block setting** (such as a section's icon): add it to `frontend/src/features/docs/editor/doc-schema.ts` and `backend/app/services/doc_content.py`, and raise `FORMAT_VERSION` in both. Browsers with the old version then ask to be reloaded, instead of deleting blocks that they do not know.
+- The messages are described in the [API reference](docs/API_REFERENCE.md#live-document-editing).
+
 ## Moving from the Next.js version
 
 - **Rename `NEXT_PUBLIC_API_URL` to `VITE_API_URL`** in `frontend/.env.local` and your build settings. The development server and build stop with an explanation if only the old name is set.
@@ -188,4 +205,4 @@ python scripts/generate_api_docs.py
 - Use `npm run preview` instead of `npm start` to check a build on your computer. In production, use NGINX instead of the Next.js service.
 - The development server no longer accepts connections from other computers.
 - `.next`, `.next-dev`, `.swc`, `next-env.d.ts` and `tsconfig.tsbuildinfo` in `frontend/` are no longer used. Git ignores them, and you can delete them.
-- The database and existing API behaviour have not changed. See the [results](docs/MIGRATION_PLAN.md#8-results) and [rollback steps](docs/RHEL8_DEPLOYMENT.md#21-rollback).
+- Moving from Next.js to Vite did not change the database or existing API behaviour. See the [results](docs/MIGRATION_PLAN.md#8-results) and [rollback steps](docs/RHEL8_DEPLOYMENT.md#21-rollback).

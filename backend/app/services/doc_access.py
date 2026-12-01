@@ -8,6 +8,7 @@
 
 Pages, comments, versions and images have no access rules of their own. People without access get
 "not found", so they cannot tell whether something exists. Archived documents are read-only.
+Protected documents and pages cannot be edited by anyone, but can still be commented on.
 """
 
 from __future__ import annotations
@@ -88,6 +89,39 @@ def require_active(doc: Doc) -> None:
         )
 
 
+def _require_unprotected(protected: bool, message: str) -> None:
+    if protected:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=message)
+
+
+def can_edit_page(doc: Doc, page: DocPage, role: str) -> bool:
+    """Whether this role can change the page right now. The same rules as `edit` below."""
+    return (
+        _RANK[role] >= _RANK["edit"]
+        and doc.archived_at is None
+        and doc.protected_at is None
+        and page.protected_at is None
+    )
+
+
+def find_page_access(
+    db: Session, user_id: uuid.UUID, page_id: uuid.UUID
+) -> tuple[DocPage, Doc, DocRole] | None:
+    """What a live session needs to check again and again. None if the user cannot open the page."""
+    row = db.execute(
+        select(DocPage, Doc)
+        .join(Doc, Doc.id == DocPage.doc_id)
+        .join(Board, Board.id == Doc.board_id)
+        .where(DocPage.id == page_id, doc_access(user_id))
+        .execution_options(populate_existing=True)
+    ).first()
+    if row is None:
+        return None
+    page, doc = row
+    role = doc_roles(db, [doc], user_id).get(doc.id)
+    return (page, doc, role) if role else None
+
+
 def get_doc_for_user(
     db: Session,
     user_id: uuid.UUID,
@@ -101,7 +135,7 @@ def get_doc_for_user(
     """The document and the user's role on it.
 
     Pass what the user is about to do. `comment` and `edit` also need the document not to be
-    archived. `lock` makes other changes to the document and its pages wait until this one is
+    archived, and `edit` needs it not to be protected. `lock` makes other changes to the document and its pages wait until this one is
     finished, so they always see its result. Every change to a page takes this lock first.
     """
     query = (
@@ -121,6 +155,10 @@ def get_doc_for_user(
     if edit:
         _require(_RANK[role] >= _RANK["edit"], "You need edit access to this document")
         require_active(doc)
+        _require_unprotected(
+            doc.protected_at is not None,
+            "This document is protected. Someone who manages it can turn this off.",
+        )
     if manage:
         _require(role == "manage", "Only people who manage this document can do this")
     return doc, role
@@ -133,6 +171,7 @@ def get_page_for_user(
     *,
     comment: bool = False,
     edit: bool = False,
+    manage: bool = False,
     lock: bool = False,
 ) -> tuple[DocPage, Doc]:
     """A page and its document, with the same checks as `get_doc_for_user`."""
@@ -143,11 +182,23 @@ def get_page_for_user(
     )
     if doc_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found")
-    doc, _role = get_doc_for_user(db, user_id, doc_id, comment=comment, edit=edit, lock=lock)
+    doc, _role = get_doc_for_user(
+        db, user_id, doc_id, comment=comment, edit=edit, manage=manage, lock=lock
+    )
     # Read again after taking the lock: the page may have been changed or deleted while waiting.
     page = db.scalar(
         select(DocPage).where(DocPage.id == page_id).execution_options(populate_existing=True)
     )
     if page is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Page not found")
+    if page.doc_id != doc.id:
+        # It moved to another document in the meantime, so check access to that one instead.
+        return get_page_for_user(
+            db, user_id, page_id, comment=comment, edit=edit, manage=manage, lock=lock
+        )
+    if edit:
+        _require_unprotected(
+            page.protected_at is not None,
+            "This page is protected. Someone who manages the document can turn this off.",
+        )
     return page, doc

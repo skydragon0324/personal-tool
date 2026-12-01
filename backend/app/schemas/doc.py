@@ -11,6 +11,10 @@ from app.schemas.auth import validate_login_id
 ShareRole = Literal["view", "comment", "edit"]
 DocRole = Literal["view", "comment", "edit", "manage"]
 RevisionKind = Literal["created", "edit", "restore", "conflict"]
+TemplateKind = Literal["doc", "page"]
+Font = Literal["sans", "serif", "mono"]
+TextSize = Literal["small", "normal", "large"]
+PageWidth = Literal["default", "full"]
 
 
 def _clean_title(value: str) -> str:
@@ -37,8 +41,14 @@ class DocRead(BaseModel):
     # Empty when you can open the document but not its board.
     board_id: uuid.UUID | None
     board_name: str | None
+    # Who created it. Empty if their account was deleted.
+    owner_name: str | None
     role: DocRole
     is_favorite: bool
+    is_wiki: bool
+    is_protected: bool
+    # Only set for templates.
+    template_kind: TemplateKind | None
     page_count: int
     archived_at: datetime | None
     created_at: datetime
@@ -53,6 +63,8 @@ class DocPageSummary(BaseModel):
     parent_page_id: uuid.UUID | None
     position: int
     title: str
+    icon: str | None
+    is_protected: bool
     version: int
 
 
@@ -61,7 +73,15 @@ class DocDetail(DocRead):
     pages: list[DocPageSummary]
 
 
-class DocCreate(BaseModel):
+class CreateOnce(BaseModel):
+    """Makes it safe to send a request to create something again."""
+
+    # Any id that is new for each document. If you get no reply, send the same request with the same
+    # id again. If the first one worked, you get that document instead of a second one.
+    request_id: uuid.UUID | None = None
+
+
+class DocCreate(CreateOnce):
     board_id: uuid.UUID
     title: Title
     first_page_title: Title = "Untitled page"
@@ -71,13 +91,73 @@ class DocUpdate(BaseModel):
     title: Title
 
 
+class DocSettings(BaseModel):
+    """Fields you leave out stay the same."""
+
+    is_wiki: bool | None = None
+    is_protected: bool | None = None
+
+
+class DocTypography(BaseModel):
+    font: Font
+    size: TextSize
+
+
+class DocTemplateCreate(BaseModel):
+    title: Title
+    # The board the template goes on. Its members can use the template.
+    board_id: uuid.UUID
+    # Make a page template from this page and its subpages, instead of the whole document.
+    page_id: uuid.UUID | None = None
+
+
+class DocFromTemplate(CreateOnce):
+    title: Title
+    board_id: uuid.UUID
+
+
+class PageFromTemplate(BaseModel):
+    template_id: uuid.UUID
+    parent_page_id: uuid.UUID | None = None
+
+
 class DocDuplicate(BaseModel):
     # The board the copy goes on.
     board_id: uuid.UUID
 
 
+class DocContributor(BaseModel):
+    id: uuid.UUID
+    display_name: str
+
+
+class PageStyle(BaseModel):
+    """Anything left out is the default: sans, normal and default width."""
+
+    font: Font | None = None
+    size: TextSize | None = None
+    width: PageWidth | None = None
+
+
 class DocPageRead(DocPageSummary):
     doc_id: uuid.UUID
+    # `synced` is the content of a synced block. It is not in the page tree.
+    kind: Literal["page", "synced"]
+    # For a synced block, the page it was made on. Empty if that page was deleted.
+    home_page_id: uuid.UUID | None
+    subtitle: str
+    # A colour name, or `attachment:` and the id of an image in the document.
+    cover: str | None
+    style: PageStyle
+    # The oldest editor version that can show the content.
+    format_version: int
+    # Your role on the document.
+    role: DocRole
+    # Whether you can change the page now. False if it, or its document, is archived or protected.
+    can_edit: bool
+    author_name: str | None
+    # Everyone who has edited the page, latest first.
+    contributors: list[DocContributor]
     content: dict[str, Any] | None
     updated_by_name: str | None
     created_at: datetime
@@ -87,6 +167,7 @@ class DocPageRead(DocPageSummary):
 class DocPageCreate(BaseModel):
     title: Title
     parent_page_id: uuid.UUID | None = None
+    content: dict[str, Any] | None = None
 
 
 class DocPageUpdate(BaseModel):
@@ -95,7 +176,10 @@ class DocPageUpdate(BaseModel):
     # The version your changes are based on. If the page has changed since, the save is refused.
     expected_version: int = Field(ge=1)
     title: Title | None = None
+    subtitle: str | None = Field(default=None, max_length=300)
     content: dict[str, Any] | None = None
+    # The editor version that made the content. It must be at least the page's `format_version`.
+    format_version: int = Field(default=1, ge=1)
     # Keeps the previous version in the history, even if you saved it moments ago.
     new_revision: bool = False
 
@@ -113,6 +197,27 @@ class DocPageMove(BaseModel):
     position: int = Field(ge=0)
 
 
+class DocPageMoveToDoc(BaseModel):
+    doc_id: uuid.UUID
+    parent_page_id: uuid.UUID | None = None
+
+
+class DocPageSettings(BaseModel):
+    """How a page looks. Fields you leave out stay the same, and null removes the icon or cover."""
+
+    icon: str | None = Field(default=None, min_length=1, max_length=16)
+    cover: str | None = Field(default=None, max_length=80, pattern=r"^([a-z]{2,20}|attachment:[0-9a-f-]{36})$")
+    style: PageStyle | None = None
+
+
+class DocPageProtection(BaseModel):
+    is_protected: bool
+
+
+class SyncedBlockCreate(BaseModel):
+    content: dict[str, Any]
+
+
 class DocRevisionSummary(BaseModel):
     id: uuid.UUID
     version: int
@@ -120,6 +225,8 @@ class DocRevisionSummary(BaseModel):
     kind: RevisionKind
     title: str
     user_name: str | None
+    # Everyone whose edits are in this version. `user_name` is first.
+    contributor_names: list[str]
     created_at: datetime
     updated_at: datetime
 
@@ -180,16 +287,31 @@ class DocCommentRead(BaseModel):
     parent_comment_id: uuid.UUID | None
     author: DocCommentPerson | None
     body: str
+    # The passage the thread is about, if it has one: its ends, and the text that was selected.
+    # The ends are Yjs relative positions, which follow the text as it is edited.
+    anchor_start: str | None
+    anchor_end: str | None
+    anchor_text: str | None
+    assignee: DocCommentPerson | None
     mentions: list[DocCommentPerson]
     resolved_at: datetime | None
     resolved_by_name: str | None
     created_at: datetime
 
 
+class DocCommentAnchor(BaseModel):
+    start: str = Field(min_length=1, max_length=500, pattern=r"^[A-Za-z0-9+/=]+$")
+    end: str = Field(min_length=1, max_length=500, pattern=r"^[A-Za-z0-9+/=]+$")
+    text: str = Field(min_length=1, max_length=2000)
+
+
 class DocCommentCreate(BaseModel):
     body: str = Field(min_length=1, max_length=5000)
     parent_comment_id: uuid.UUID | None = None
     mention_user_ids: list[uuid.UUID] = Field(default_factory=list, max_length=50)
+    # Only for the first comment of a thread.
+    anchor: DocCommentAnchor | None = None
+    assignee_user_id: uuid.UUID | None = None
 
     @field_validator("body")
     @classmethod
@@ -201,12 +323,18 @@ class DocCommentCreate(BaseModel):
 
 
 class DocCommentUpdate(BaseModel):
-    resolved: bool
+    """Fields you leave out stay the same."""
+
+    resolved: bool | None = None
+    # Null removes the assignee.
+    assignee_user_id: uuid.UUID | None = None
 
 
 class DocAttachmentRead(BaseModel):
     id: uuid.UUID
     original_name: str
+    content_type: str
+    size_bytes: int
     download_url: str
 
 
@@ -221,10 +349,29 @@ class TaskReference(BaseModel):
     is_done: bool
 
 
+class DocPageTaskRead(TaskReference):
+    # It is referenced in the page's content.
+    mentioned: bool
+    # Someone linked it to the page by hand.
+    linked: bool
+
+
+class PageReference(BaseModel):
+    """A page's current title and document."""
+
+    id: uuid.UUID
+    title: str
+    icon: str | None
+    doc_id: uuid.UUID
+    doc_title: str
+
+
 class TaskDocPage(BaseModel):
-    """A page that references a task."""
+    """A page related to a task."""
 
     page_id: uuid.UUID
     page_title: str
     doc_id: uuid.UUID
     doc_title: str
+    # Someone linked them by hand. Otherwise, the task is only referenced in the page's content.
+    linked: bool

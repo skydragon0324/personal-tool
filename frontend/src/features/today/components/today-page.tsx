@@ -5,7 +5,9 @@ import type { Note } from "@/features/notepad/types";
 import { DashboardGrid } from "@/features/shell/components/dashboard-panel";
 import { PageHeader } from "@/features/shell/components/page-header";
 import { formatWeekdayDate, todayISO } from "@/lib/dates";
+import { useRouter } from "@/lib/navigation";
 import { notifyApiError } from "@/lib/notify";
+import { readTaskViewStyle, taskPageHref } from "@/lib/task-view-style";
 import { mondayOf } from "@/features/schedule/utils/schedule-time";
 import { useScheduleOccurrence } from "@/features/schedule/hooks/use-schedule-occurrence";
 
@@ -19,6 +21,7 @@ import { TodayTasksSection } from "./today-tasks-section";
 import { t } from "@/i18n";
 
 export function TodayPage() {
+  const router = useRouter();
   const date = todayISO();
   const todayQuery = useToday(date);
   const occurrence = useScheduleOccurrence();
@@ -34,6 +37,15 @@ export function TodayPage() {
       document.title = "Task Management";
     };
   }, []);
+
+  function openTaskPage(taskId: string) {
+    router.push(taskPageHref(taskId));
+  }
+
+  function handleOpenTask(task: TodayTask) {
+    if (readTaskViewStyle() === "page") openTaskPage(task.id);
+    else setOpenTask(task);
+  }
 
   async function handleOpenNote(note: TodayPinnedNote) {
     try {
@@ -88,7 +100,7 @@ export function TodayPage() {
                 emptyActionLabel={t("today.openBoards")}
                 icon="boards"
                 tasks={data.active_tasks}
-                onOpen={setOpenTask}
+                onOpen={handleOpenTask}
               />
               <TodayTasksSection
                 title={t("today.needsAttention")}
@@ -96,7 +108,7 @@ export function TodayPage() {
                 emptyText={t("today.allCaughtUp")}
                 icon="today"
                 tasks={data.overdue_tasks}
-                onOpen={setOpenTask}
+                onOpen={handleOpenTask}
               />
               <TodayNotesSection
                 notes={data.pinned_notes}
@@ -111,6 +123,7 @@ export function TodayPage() {
         taskId={openTask?.id ?? null}
         boardId={openTask?.board_id ?? null}
         onClose={() => setOpenTask(null)}
+        onSwitchView={openTaskPage}
       />
       <TodayNoteModal note={openNote} onClose={() => setOpenNote(null)} />
       <TodayScheduleEditor

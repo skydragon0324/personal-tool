@@ -5,7 +5,7 @@ import { t } from "@/i18n";
 import { notifyApiError } from "@/lib/notify";
 
 import { useDocMutations, useDocPeople } from "../hooks/use-docs";
-import type { DocPerson, DocRole, DocSummary, ShareRole } from "../types";
+import type { DocAccess, DocRole, DocSummary, ShareRole } from "../types";
 
 function roleLabel(role: DocRole): string {
   switch (role) {
@@ -186,7 +186,7 @@ export function ShareModal({
   );
 }
 
-function describe(person: DocPerson): string {
+function describe(person: DocAccess): string {
   if (!person.on_board) return t("docs.personOutside");
   return person.has_share ? t("docs.personOwnAccess") : t("docs.personOnBoard");
 }

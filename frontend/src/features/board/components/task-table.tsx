@@ -46,7 +46,7 @@ export function TaskTable({ columns, tasksByColumn, onOpenDetail, onMoveStatus }
 
   return (
     <div className={`${BOARD_CONTENT_GUTTER} overflow-x-auto pb-8`}>
-      <Table highlightOnHover striped>
+      <Table highlightOnHover>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>{t("task.task")}</Table.Th>
