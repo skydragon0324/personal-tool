@@ -1,10 +1,8 @@
-"use client";
-
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api-client";
 import { dashboardKeys } from "@/features/dashboard/hooks/use-dashboard";
-import { recurrenceKeys } from "@/features/recurrence/api/recurrence-queries";
+import { notificationKeys } from "@/features/notifications/api/notification-queries";
 import { todayKeys } from "@/features/today/api/today-queries";
 import { applyDetailToView, boardKeys, taskKeys } from "../api/board-queries";
 import { taskMutations } from "../api/task-mutations";
@@ -22,7 +20,7 @@ export function useTaskMutations(
     void queryClient.invalidateQueries({ queryKey: todayKeys.all });
     void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
     void queryClient.invalidateQueries({ queryKey: boardKeys.views(params.boardId) });
-    void queryClient.invalidateQueries({ queryKey: recurrenceKeys.all });
+    void queryClient.invalidateQueries({ queryKey: notificationKeys.all });
   }
 
   const create = useMutation({
@@ -48,6 +46,8 @@ export function useTaskMutations(
     }) => taskMutations.update(taskId, payload),
     onSuccess: (task) => {
       queryClient.setQueryData(taskKeys.detail(task.id), task);
+      // The parent lists its sub-tasks (title, dates, status), so refresh it too.
+      if (task.parent) void queryClient.invalidateQueries({ queryKey: taskKeys.detail(task.parent.id) });
       const apply = options?.shouldApplyToView?.(task) ?? true;
       if (apply) {
         queryClient.setQueryData<BoardView>(key, (current) =>
@@ -59,24 +59,11 @@ export function useTaskMutations(
   });
 
   const remove = useMutation({
-    mutationFn: ({
-      taskId,
-      deleteScope,
-      confirmCompleted,
-    }: {
-      taskId: string;
-      deleteScope?: string;
-      confirmCompleted?: boolean;
-    }) => taskMutations.remove(taskId, { deleteScope, confirmCompleted }),
+    mutationFn: ({ taskId }: { taskId: string }) => taskMutations.remove(taskId),
     onSuccess: async () => {
       invalidateRelated();
-    },
-  });
-
-  const stopRecurrence = useMutation({
-    mutationFn: (seriesId: string) => taskMutations.stopRecurrence(seriesId),
-    onSuccess: () => {
-      invalidateRelated();
+      // A deleted sub-task disappears from its parent's list.
+      void queryClient.invalidateQueries({ queryKey: taskKeys.all });
     },
   });
 
@@ -107,5 +94,30 @@ export function useTaskMutations(
     },
   });
 
-  return { create, update, remove, stopRecurrence, uploadAttachment, deleteAttachment };
+  const duplicate = useMutation({
+    mutationFn: (taskId: string) => apiClient.duplicateTask(taskId),
+    onSuccess: () => invalidateRelated(),
+  });
+
+  const moveToBoard = useMutation({
+    mutationFn: ({ taskId, boardId, columnId }: { taskId: string; boardId: string; columnId?: string | null }) =>
+      apiClient.moveTaskToBoard(taskId, { board_id: boardId, column_id: columnId ?? null }),
+    onSuccess: (task, vars) => {
+      queryClient.setQueryData(taskKeys.detail(task.id), task);
+      invalidateRelated();
+      void queryClient.invalidateQueries({ queryKey: boardKeys.views(vars.boardId) });
+      // Task counts on both boards change.
+      void queryClient.invalidateQueries({ queryKey: boardKeys.list });
+    },
+  });
+
+  return {
+    create,
+    update,
+    remove,
+    uploadAttachment,
+    deleteAttachment,
+    duplicate,
+    moveToBoard,
+  };
 }

@@ -1,7 +1,6 @@
-"use client";
-
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+import { notificationKeys } from "@/features/notifications/api/notification-queries";
 import { todayKeys } from "@/features/today/api/today-queries";
 import { apiClient } from "@/lib/api-client";
 import { notifyApiError } from "@/lib/notify";
@@ -10,6 +9,7 @@ import type { ScheduleOccurrence } from "../types";
 import { patchScheduleOccurrenceCaches } from "../utils/occurrence-cache";
 import { occurrenceKey } from "../utils/occurrence-state";
 import { scheduleKeys } from "./use-schedule";
+import { t } from "@/i18n";
 
 export interface ToggleScheduleOccurrence {
   entryId: string;
@@ -41,7 +41,7 @@ export function useScheduleOccurrence() {
       for (const [key, data] of context?.previousToday ?? []) {
         queryClient.setQueryData(key, data);
       }
-      notifyApiError(error, "Could not update schedule");
+      notifyApiError(error, t("schedule.couldNotUpdate"));
     },
     onSuccess: (saved: ScheduleOccurrence) => {
       patchScheduleOccurrenceCaches(
@@ -57,6 +57,7 @@ export function useScheduleOccurrence() {
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: scheduleKeys.all });
       await queryClient.invalidateQueries({ queryKey: todayKeys.all });
+      await queryClient.invalidateQueries({ queryKey: notificationKeys.all });
     },
   });
 

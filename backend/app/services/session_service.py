@@ -11,7 +11,7 @@ from app.core.security import generate_token, hash_token, tokens_match
 from app.models import User, UserSession
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS", "TRACE"}
-LOGIN_ERROR = "Invalid email or password"
+LOGIN_ERROR = "Invalid login ID or password"
 
 
 def _cookie_kwargs(settings: Settings) -> dict[str, str | bool | int]:
@@ -80,8 +80,11 @@ def rotate_csrf(db: Session, session: UserSession) -> str:
 
 
 def load_session(db: Session, request: Request) -> tuple[User, UserSession] | None:
-    settings = get_settings()
-    raw = request.cookies.get(settings.session_cookie_name)
+    return find_session(db, request.cookies.get(get_settings().session_cookie_name))
+
+
+def find_session(db: Session, raw: str | None) -> tuple[User, UserSession] | None:
+    """The user and session for a session cookie, if it is still valid."""
     if not raw:
         return None
     session = db.scalar(select(UserSession).where(UserSession.token_hash == hash_token(raw)))

@@ -1,7 +1,5 @@
-"use client";
-
 import { RichTextEditor } from "@mantine/tiptap";
-import { Group, Select } from "@mantine/core";
+import { Button, Group, Select, Tooltip } from "@mantine/core";
 import { useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Underline from "@tiptap/extension-underline";
@@ -16,14 +14,17 @@ import { Color } from "@tiptap/extension-color";
 import Highlight from "@tiptap/extension-highlight";
 import TextAlign from "@tiptap/extension-text-align";
 import { Extension } from "@tiptap/core";
-import { type ReactNode, useEffect, useMemo } from "react";
+import { NodeSelection } from "@tiptap/pm/state";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import type { Editor } from "@tiptap/react";
 
 import type { TiptapJSON } from "@/features/board/types";
+import { t } from "@/i18n";
+import { editorLabels } from "@/i18n/editor-labels";
 
 const FONT_SIZES = ["12", "14", "16", "18", "24", "32"];
-const FONTS = [
-  { value: "inherit", label: "Default" },
+const FONTS = () => [
+  { value: "inherit", label: t("editor.defaultFont") },
   { value: "Georgia, serif", label: "Georgia" },
   { value: "Courier New, monospace", label: "Courier" },
   { value: "Trebuchet MS, sans-serif", label: "Trebuchet" },
@@ -93,15 +94,51 @@ interface TaskRichTextEditorProps {
   placeholder?: string;
   onEditorReady?: (editor: Editor | null) => void;
   extraToolbar?: ReactNode;
+  /** Images pasted or dropped into the text. When set, the editor inserts nothing itself. */
+  onImageFiles?: (files: File[]) => void;
+  /** Opens an image in the text for markup: from the toolbar when it is selected, or by double-click. */
+  onAnnotateImage?: (image: EditorImage) => void;
+}
+
+/** An image node in the text, by position. */
+export interface EditorImage {
+  pos: number;
+  src: string;
+  alt: string;
+  pendingId: string | null;
+}
+
+function editorImageAt(pos: number, attrs: Record<string, unknown>): EditorImage | null {
+  const src = typeof attrs.src === "string" ? attrs.src : "";
+  if (!src) return null;
+  return {
+    pos,
+    src,
+    alt: typeof attrs.alt === "string" ? attrs.alt : "",
+    pendingId: typeof attrs.pendingId === "string" ? attrs.pendingId : null,
+  };
+}
+
+/** The image files in a paste or drop, if any. */
+export function imageFilesFrom(data: DataTransfer | null | undefined): File[] {
+  return Array.from(data?.files ?? []).filter((file) => file.type.startsWith("image/"));
 }
 
 export function TaskRichTextEditor({
   value,
   onChange,
-  placeholder = "Write task details…",
+  placeholder = t("editor.placeholder"),
   onEditorReady,
   extraToolbar,
+  onImageFiles,
+  onAnnotateImage,
 }: TaskRichTextEditorProps) {
+  // Read through a ref: the editor is created once, but the handler can change between renders.
+  const imageFilesHandler = useRef(onImageFiles);
+  imageFilesHandler.current = onImageFiles;
+  const annotateHandler = useRef(onAnnotateImage);
+  annotateHandler.current = onAnnotateImage;
+
   const extensions = useMemo(
     () => [
       StarterKit,
@@ -129,6 +166,30 @@ export function TaskRichTextEditor({
       onChange(current.getJSON() as TiptapJSON);
     },
     immediatelyRender: false,
+    editorProps: {
+      handlePaste: (_view, event) => {
+        const files = imageFilesFrom(event.clipboardData);
+        if (!files.length || !imageFilesHandler.current) return false;
+        event.preventDefault();
+        imageFilesHandler.current(files);
+        return true;
+      },
+      handleDrop: (_view, event, _slice, moved) => {
+        if (moved) return false; // Moving an image already in the text.
+        const files = imageFilesFrom(event.dataTransfer);
+        if (!files.length || !imageFilesHandler.current) return false;
+        event.preventDefault();
+        imageFilesHandler.current(files);
+        return true;
+      },
+      handleDoubleClickOn: (_view, _pos, node, nodePos, _event, direct) => {
+        if (!direct || node.type.name !== "image" || !annotateHandler.current) return false;
+        const image = editorImageAt(nodePos, node.attrs);
+        if (!image) return false;
+        annotateHandler.current(image);
+        return true;
+      },
+    },
   });
 
   useEffect(() => {
@@ -155,9 +216,15 @@ export function TaskRichTextEditor({
 
   const currentSize = editor.getAttributes("textStyle").fontSize || "";
   const currentFont = editor.getAttributes("textStyle").fontFamily || "inherit";
+  const selection = editor.state.selection;
+  const selectedImage =
+    selection instanceof NodeSelection && selection.node.type.name === "image"
+      ? editorImageAt(selection.from, selection.node.attrs)
+      : null;
 
   return (
-    <RichTextEditor editor={editor}>
+    // task-content-editor: images in the text show as thumbnails (see globals.css).
+    <RichTextEditor editor={editor} labels={editorLabels()} className="task-content-editor">
       <RichTextEditor.Toolbar sticky stickyOffset={0} className="flex flex-wrap gap-y-1">
         <RichTextEditor.ControlsGroup>
           <RichTextEditor.Undo />
@@ -182,7 +249,7 @@ export function TaskRichTextEditor({
           <Select
             size="xs"
             w={90}
-            placeholder="Size"
+            placeholder={t("editor.size")}
             data={FONT_SIZES.map((s) => ({ value: s, label: `${s}px` }))}
             value={currentSize || null}
             onChange={(size) => {
@@ -199,8 +266,8 @@ export function TaskRichTextEditor({
           <Select
             size="xs"
             w={130}
-            placeholder="Font"
-            data={FONTS}
+            placeholder={t("editor.font")}
+            data={FONTS()}
             value={currentFont}
             onChange={(font) => {
               if (!editor || editor.isDestroyed) return;
@@ -243,6 +310,25 @@ export function TaskRichTextEditor({
           <RichTextEditor.Link />
           <RichTextEditor.Unlink />
         </RichTextEditor.ControlsGroup>
+
+        {onAnnotateImage ? (
+          <Tooltip label={t("taskForm.annotateImageHint")} disabled={selectedImage !== null} withinPortal zIndex={400}>
+            {/* The wrapper keeps the tooltip working while the button is disabled. */}
+            <span>
+              <Button
+                size="xs"
+                variant="default"
+                type="button"
+                disabled={!selectedImage}
+                onClick={() => {
+                  if (selectedImage) onAnnotateImage(selectedImage);
+                }}
+              >
+                {t("taskForm.annotateImage")}
+              </Button>
+            </span>
+          </Tooltip>
+        ) : null}
 
         {extraToolbar ? (
           <Group gap={6} wrap="wrap">

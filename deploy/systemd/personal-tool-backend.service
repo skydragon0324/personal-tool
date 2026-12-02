@@ -1,0 +1,29 @@
+# Copy to /etc/systemd/system/personal-tool-backend.service. See docs/RHEL8_DEPLOYMENT.md.
+[Unit]
+Description=Task Management API (FastAPI)
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=personal-tool
+Group=personal-tool
+# The backend reads its settings from .env in this folder.
+WorkingDirectory=/opt/personal-tool/backend
+
+# Only NGINX on this server can reach the API.
+ExecStart=/opt/personal-tool/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1
+
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+# The only folder the API writes to. It must match UPLOAD_DIR.
+ReadWritePaths=/var/lib/personal-tool/uploads
+
+[Install]
+WantedBy=multi-user.target

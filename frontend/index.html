@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-mantine-color-scheme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="minimum-scale=1, initial-scale=1, width=device-width" />
+    <title>Task Management</title>
+    <meta name="description" content="A personal workspace for managing tasks, statuses, and daily life." />
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+    <!-- "print" until it has loaded, so the app never waits for Google Fonts, which can be slow or
+         blocked. Until then, text uses the fallback fonts. -->
+    <link
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,100..900&family=Manrope:wght@200..800&display=swap"
+    />
+    <!-- These set the saved colour scheme before anything is drawn. They must match color-scheme.ts
+         and Mantine's ColorSchemeScript; src/test/index-html.test.ts checks that. -->
+    <script>try{if(localStorage.getItem("mantine-color-scheme")==="auto")localStorage.setItem("mantine-color-scheme","light");if(localStorage.getItem("mantine-color-scheme-value")==="auto")localStorage.setItem("mantine-color-scheme-value","light");}catch(e){}</script>
+    <script data-mantine-script="true">
+      try {
+        var _colorScheme = window.localStorage.getItem("mantine-color-scheme-value");
+        var colorScheme = _colorScheme === "light" || _colorScheme === "dark" || _colorScheme === "auto" ? _colorScheme : "light";
+        var computedColorScheme = colorScheme !== "auto" ? colorScheme : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.setAttribute("data-mantine-color-scheme", computedColorScheme);
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,13 +1,36 @@
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://localhost:8000";
+import type * as Docs from "@/features/docs/types";
+import { translateServerText } from "@/i18n";
+
+/**
+ * Where the FastAPI backend is. Set VITE_API_URL in `.env.local` (see `.env.example`). It is
+ * checked and built into the bundle (see `config/app-env.ts`), so run `npm run build` again after changing it. Unset, the backend is
+ * taken to be on port 8000 of whatever host served this page, so a plain install works on any server.
+ */
+export function apiBaseUrl(
+  configured: string | undefined = __API_URL__,
+  page: { protocol: string; hostname: string } | undefined = typeof window === "undefined" ? undefined : window.location,
+): string {
+  const explicit = configured?.trim().replace(/\/+$/, "");
+  if (explicit) return explicit;
+  if (page) return `${page.protocol}//${page.hostname}:8000`;
+  return "http://localhost:8000";
+}
+
+const API_BASE_URL = apiBaseUrl();
 
 export class ApiError extends Error {
   status: number;
+  /** Stable error code from the server (see the backend's error_codes.py), when it sent one. */
+  code: string | null;
+  params: Record<string, unknown>;
 
-  constructor(message: string, status: number) {
+  /** `message` is in the user's language. */
+  constructor(message: string, status: number, code: string | null = null, params: Record<string, unknown> = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
+    this.params = params;
   }
 }
 
@@ -66,19 +89,38 @@ function isCsrfFailure(detail: string): boolean {
   return detail.toLowerCase().includes("csrf");
 }
 
-async function readErrorDetail(response: Response): Promise<string> {
-  let detail = response.statusText;
-  try {
-    const body = (await response.json()) as { detail?: string | unknown };
-    if (typeof body.detail === "string") detail = body.detail;
-    else if (body.detail) detail = JSON.stringify(body.detail);
-  } catch {
-    /* ignore */
-  }
-  return detail;
+interface ErrorBody {
+  /** The server's English text (null when it sent something else, e.g. a list of field errors). */
+  detail: string | null;
+  code: string | null;
+  params: Record<string, unknown>;
 }
 
-async function request<T>(path: string, init?: RequestInit, retried = false): Promise<T> {
+async function readErrorBody(response: Response): Promise<ErrorBody> {
+  try {
+    const body = (await response.json()) as { detail?: unknown; code?: unknown; params?: unknown };
+    return {
+      detail: typeof body.detail === "string" ? body.detail : null,
+      code: typeof body.code === "string" ? body.code : null,
+      params: body.params && typeof body.params === "object" ? (body.params as Record<string, unknown>) : {},
+    };
+  } catch {
+    return { detail: response.statusText || null, code: null, params: {} };
+  }
+}
+
+/** A full address on the backend, for links and downloads. */
+export function apiUrl(path: string): string {
+  return `${API_BASE_URL}${path}`;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await send(path, init);
+  return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
+}
+
+/** Sends a request, and throws an `ApiError` if it fails. */
+async function send(path: string, init?: RequestInit, retried = false): Promise<Response> {
   const headers = new Headers(init?.headers);
   const isFormData =
     typeof FormData !== "undefined" && init?.body instanceof FormData;
@@ -109,29 +151,30 @@ async function request<T>(path: string, init?: RequestInit, retried = false): Pr
     if (response.status === 401 && !isAuthApiPath(path)) {
       unauthorizedHandler?.();
     }
-    const detail = await readErrorDetail(response);
+    const error = await readErrorBody(response);
     const canRetryCsrf =
       !retried &&
       !isFormData &&
       response.status === 403 &&
       MUTATING.has(method) &&
       !PUBLIC_MUTATIONS.has(path) &&
-      isCsrfFailure(detail);
+      isCsrfFailure(error.detail ?? "");
     if (canRetryCsrf) {
       setCsrfToken(null);
       const token = await fetchCsrfToken();
       const retryHeaders = new Headers(headers);
       retryHeaders.set("X-CSRF-Token", token);
-      return request<T>(path, { ...init, headers: retryHeaders }, true);
+      return send(path, { ...init, headers: retryHeaders }, true);
     }
-    throw new ApiError(detail, response.status);
+    throw new ApiError(
+      translateServerText("serverErrors", error.code, error.params, error.detail),
+      response.status,
+      error.code,
+      error.params,
+    );
   }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
-
-  return (await response.json()) as T;
+  return response;
 }
 
 export const apiClient = {
@@ -153,6 +196,9 @@ export const apiClient = {
   getTask: (taskId: string) =>
     request<import("@/features/board/types").TaskDetail>(`/api/v1/tasks/${taskId}`),
 
+  getTaskHistory: (taskId: string) =>
+    request<import("@/features/tasks/types").TaskHistoryEntry[]>(`/api/v1/tasks/${taskId}/history`),
+
   createTask: (payload: import("@/features/board/types").TaskCreate) =>
     request<import("@/features/board/types").TaskDetail>(`/api/v1/tasks`, {
       method: "POST",
@@ -171,58 +217,10 @@ export const apiClient = {
       body: JSON.stringify(payload),
     }),
 
-  deleteTask: (
-    taskId: string,
-    options?: { deleteScope?: string; confirmCompleted?: boolean },
-  ) => {
-    const params = new URLSearchParams();
-    if (options?.deleteScope) params.set("delete_scope", options.deleteScope);
-    if (options?.confirmCompleted) params.set("confirm_completed", "true");
-    const query = params.toString();
-    return request<void>(`/api/v1/tasks/${taskId}${query ? `?${query}` : ""}`, {
+  deleteTask: (taskId: string) =>
+    request<void>(`/api/v1/tasks/${taskId}`, {
       method: "DELETE",
-    });
-  },
-
-  getRecurrenceSeries: (seriesId: string) =>
-    request<import("@/features/recurrence/types").RecurrenceSeriesRead>(
-      `/api/v1/task-recurrence/${seriesId}`,
-    ),
-
-  listRecurrenceSeries: (
-    params: import("@/features/recurrence/types").RecurrenceSeriesListParams = {},
-  ) => {
-    const search = new URLSearchParams();
-    if (params.board_id) search.set("board_id", params.board_id);
-    if (params.status) search.set("status", params.status);
-    if (params.offset !== undefined) search.set("offset", String(params.offset));
-    if (params.limit !== undefined) search.set("limit", String(params.limit));
-    const query = search.toString();
-    return request<import("@/features/recurrence/types").RecurrenceSeriesListResponse>(
-      `/api/v1/task-recurrence${query ? `?${query}` : ""}`,
-    );
-  },
-
-  stopRecurrence: (seriesId: string) =>
-    request<import("@/features/recurrence/types").RecurrenceSeriesRead>(
-      `/api/v1/task-recurrence/${seriesId}/stop`,
-      { method: "POST" },
-    ),
-
-  resumeRecurrence: (seriesId: string) =>
-    request<import("@/features/recurrence/types").RecurrenceSeriesRead>(
-      `/api/v1/task-recurrence/${seriesId}/resume`,
-      { method: "POST" },
-    ),
-
-  updateRecurrenceSeries: (
-    seriesId: string,
-    payload: import("@/features/recurrence/types").RecurrenceSeriesUpdatePayload,
-  ) =>
-    request<import("@/features/recurrence/types").RecurrenceSeriesRead>(
-      `/api/v1/task-recurrence/${seriesId}`,
-      { method: "PATCH", body: JSON.stringify(payload) },
-    ),
+    }),
 
   uploadAttachment: (taskId: string, file: File) => {
     const body = new FormData();
@@ -322,6 +320,7 @@ export const apiClient = {
       color?: string;
       icon_name?: string | null;
       timezone?: string;
+      folder_id?: string | null;
     },
   ) =>
     request<import("@/features/board/types").BoardListItem>(`/api/v1/boards/${boardId}`, {
@@ -360,6 +359,79 @@ export const apiClient = {
       `/api/v1/notes${query ? `?${query}` : ""}`,
     );
   },
+
+  /** Copy a task (content, links, sub-tasks, files) right below the original, unassigned. */
+  duplicateTask: (taskId: string) =>
+    request<import("@/features/board/types").TaskDetail>(`/api/v1/tasks/${taskId}/duplicate`, { method: "POST" }),
+
+  /** Move a task to another board; the assignee stays only if they are on that board. */
+  moveTaskToBoard: (taskId: string, payload: { board_id: string; column_id?: string | null }) =>
+    request<import("@/features/board/types").TaskDetail>(`/api/v1/tasks/${taskId}/move-to-board`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listBoardFolders: () => request<import("@/features/board/types").BoardFolder[]>(`/api/v1/board-folders`),
+
+  createBoardFolder: (name: string) =>
+    request<import("@/features/board/types").BoardFolder>(`/api/v1/board-folders`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+
+  renameBoardFolder: (folderId: string, name: string) =>
+    request<import("@/features/board/types").BoardFolder>(`/api/v1/board-folders/${folderId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+
+  deleteBoardFolder: (folderId: string) =>
+    request<void>(`/api/v1/board-folders/${folderId}`, { method: "DELETE" }),
+
+  getDashboardTasks: (params: { state?: "open" | "done" | "all"; boardId?: string } = {}) => {
+    const search = new URLSearchParams();
+    if (params.state) search.set("state", params.state);
+    if (params.boardId) search.set("board_id", params.boardId);
+    const query = search.toString();
+    return request<import("@/features/dashboard/types").DashboardTaskList>(
+      `/api/v1/dashboard/tasks${query ? `?${query}` : ""}`,
+    );
+  },
+
+  /** Tasks due in the visible calendar range (inclusive), across every board you can open. */
+  getCalendarTasks: (
+    params: { startDate: string; endDate: string; boardId?: string | null; limit?: number },
+    signal?: AbortSignal,
+  ) => {
+    const search = new URLSearchParams();
+    search.set("start_date", params.startDate);
+    search.set("end_date", params.endDate);
+    if (params.boardId) search.set("board_id", params.boardId);
+    if (params.limit) search.set("limit", String(params.limit));
+    return request<import("@/features/calendar/types").CalendarTaskList>(
+      `/api/v1/calendar/tasks?${search.toString()}`,
+      { signal },
+    );
+  },
+
+  /** Tasks, boards, notes and plans whose names or text contain `query`. */
+  search: (
+    params: { query: string; type?: import("@/features/search/types").SearchType; limit?: number },
+    signal?: AbortSignal,
+  ) => {
+    const search = new URLSearchParams();
+    search.set("q", params.query);
+    if (params.type) search.set("type", params.type);
+    if (params.limit) search.set("limit", String(params.limit));
+    return request<import("@/features/search/types").SearchResponse>(`/api/v1/search?${search.toString()}`, {
+      signal,
+    });
+  },
+
+  getPlansOverview: (today: string) =>
+    request<import("@/features/plans/types").PlanOverview>(
+      `/api/v1/plans/overview?today=${encodeURIComponent(today)}`,
+    ),
 
   getDashboardSummary: (today: string) =>
     request<import("@/features/dashboard/types").DashboardSummary>(
@@ -483,8 +555,391 @@ export const apiClient = {
       return body;
     }),
 
+  updateProfile: (payload: import("@/features/auth/types").ProfileUpdatePayload) =>
+    request<import("@/features/auth/types").AuthUser>("/api/v1/auth/me", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  changePassword: (payload: import("@/features/auth/types").PasswordChangePayload) =>
+    request<void>("/api/v1/auth/password", { method: "POST", body: JSON.stringify(payload) }),
+
   logout: () =>
     request<void>("/api/v1/auth/logout", { method: "POST" }).finally(() => {
       setCsrfToken(null);
     }),
+
+  getNotifications: () =>
+    request<import("@/features/notifications/types").NotificationFeed>("/api/v1/notifications"),
+
+  markNotificationRead: (notificationId: string) =>
+    request<import("@/features/notifications/types").AppNotification>(
+      `/api/v1/notifications/${notificationId}/read`,
+      { method: "POST" },
+    ),
+
+  markAllNotificationsRead: () =>
+    request<void>("/api/v1/notifications/read-all", { method: "POST" }),
+
+  dismissNotification: (notificationId: string) =>
+    request<void>(`/api/v1/notifications/${notificationId}`, { method: "DELETE" }),
+
+  /** Remind me about the notification's task at `remindAt` (ISO with offset); hides the notice. */
+  snoozeNotification: (notificationId: string, remindAt: string) =>
+    request<void>(`/api/v1/notifications/${notificationId}/snooze`, {
+      method: "POST",
+      body: JSON.stringify({ remind_at: remindAt }),
+    }),
+
+  /** Move the notification's task to its board's completed status. */
+  completeNotificationTask: (notificationId: string) =>
+    request<void>(`/api/v1/notifications/${notificationId}/complete-task`, { method: "POST" }),
+
+  dismissAllNotifications: () => request<void>("/api/v1/notifications", { method: "DELETE" }),
+
+  getNotificationPreferences: () =>
+    request<import("@/features/notifications/types").NotificationPreferences>(
+      "/api/v1/notifications/preferences",
+    ),
+
+  updateNotificationPreferences: (
+    payload: import("@/features/notifications/types").NotificationPreferencesUpdate,
+  ) =>
+    request<import("@/features/notifications/types").NotificationPreferences>(
+      "/api/v1/notifications/preferences",
+      { method: "PATCH", body: JSON.stringify(payload) },
+    ),
+
+  /** Without `boardId`, the documents of every board. */
+  listDocs: (show: Docs.DocFilter, query: string, boardId: string | null = null) => {
+    const search = new URLSearchParams({ show });
+    if (query) search.set("query", query);
+    if (boardId) search.set("board_id", boardId);
+    return request<Docs.DocSummary[]>(`/api/v1/docs?${search.toString()}`);
+  },
+
+  getDoc: (docId: string) => request<Docs.DocDetail>(`/api/v1/docs/${docId}`),
+
+  /** Sending the same `request_id` again returns the document that was created the first time. */
+  createDoc: (payload: {
+    board_id: string;
+    title: string;
+    first_page_title: string;
+    request_id?: string;
+  }) =>
+    request<Docs.DocDetail>("/api/v1/docs", { method: "POST", body: JSON.stringify(payload) }),
+
+  updateDocSettings: (docId: string, payload: { is_wiki?: boolean; is_protected?: boolean }) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/settings`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Gives every page of the document this font and text size. */
+  applyDocTypography: (
+    docId: string,
+    payload: { font: Docs.PageFont; size: Docs.PageTextSize },
+  ) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/typography`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Makes a template of the whole document or, with `page_id`, of a page and its subpages. */
+  createDocTemplate: (
+    docId: string,
+    payload: { title: string; board_id: string; page_id?: string },
+  ) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/templates`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  createDocFromTemplate: (
+    templateId: string,
+    payload: { title: string; board_id: string; request_id?: string },
+  ) =>
+    request<Docs.DocDetail>(`/api/v1/doc-templates/${templateId}/docs`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  addPagesFromTemplate: (
+    docId: string,
+    payload: { template_id: string; parent_page_id: string | null },
+  ) =>
+    request<Docs.DocPage>(`/api/v1/docs/${docId}/pages/from-template`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** The text of the exported file. */
+  exportDoc: async (
+    source: { docId: string } | { pageId: string },
+    format: "html" | "markdown",
+  ): Promise<string> => {
+    const path = "docId" in source ? `docs/${source.docId}` : `doc-pages/${source.pageId}`;
+    const response = await send(`/api/v1/${path}/export?format=${format}`);
+    return response.text();
+  },
+
+  updateDoc: (docId: string, payload: { title: string }) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  duplicateDoc: (docId: string, boardId: string) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/duplicate`, {
+      method: "POST",
+      body: JSON.stringify({ board_id: boardId }),
+    }),
+
+  archiveDoc: (docId: string) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/archive`, { method: "POST" }),
+
+  restoreDoc: (docId: string) =>
+    request<Docs.DocDetail>(`/api/v1/docs/${docId}/restore`, { method: "POST" }),
+
+  setDocFavorite: (docId: string, favorite: boolean) =>
+    request<void>(`/api/v1/docs/${docId}/favorite`, { method: favorite ? "PUT" : "DELETE" }),
+
+  getDocPeople: (docId: string) => request<Docs.DocPeople>(`/api/v1/docs/${docId}/people`),
+
+  updateDocSharing: (docId: string, boardRole: Docs.ShareRole) =>
+    request<Docs.DocPeople>(`/api/v1/docs/${docId}/sharing`, {
+      method: "PATCH",
+      body: JSON.stringify({ board_role: boardRole }),
+    }),
+
+  shareDoc: (docId: string, loginId: string, role: Docs.ShareRole) =>
+    request<Docs.DocPeople>(`/api/v1/docs/${docId}/shares`, {
+      method: "PUT",
+      body: JSON.stringify({ login_id: loginId, role }),
+    }),
+
+  removeDocShare: (docId: string, userId: string) =>
+    request<Docs.DocPeople>(`/api/v1/docs/${docId}/shares/${userId}`, { method: "DELETE" }),
+
+  uploadDocImage: (docId: string, file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<Docs.DocAttachment>(`/api/v1/docs/${docId}/attachments`, {
+      method: "POST",
+      body,
+    });
+  },
+
+  uploadDocFile: (docId: string, file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<Docs.DocAttachment>(`/api/v1/docs/${docId}/files`, { method: "POST", body });
+  },
+
+  createDocPage: (
+    docId: string,
+    payload: {
+      title: string;
+      parent_page_id: string | null;
+      content?: Docs.DocPage["content"];
+    },
+  ) =>
+    request<Docs.DocPage>(`/api/v1/docs/${docId}/pages`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getDocPage: (pageId: string) => request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}`),
+
+  updateDocPage: (pageId: string, payload: Docs.DocPageUpdate) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteDocPage: (pageId: string, children: "move" | "delete") =>
+    request<Docs.DocDetail>(`/api/v1/doc-pages/${pageId}?children=${children}`, {
+      method: "DELETE",
+    }),
+
+  moveDocPage: (pageId: string, payload: { parent_page_id: string | null; position: number }) =>
+    request<Docs.DocDetail>(`/api/v1/doc-pages/${pageId}/move`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  moveDocPageToDoc: (
+    pageId: string,
+    payload: { doc_id: string; parent_page_id: string | null },
+  ) =>
+    request<Docs.DocDetail>(`/api/v1/doc-pages/${pageId}/move-to-doc`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Null removes the icon or cover. Anything left out stays the same. */
+  updateDocPageSettings: (
+    pageId: string,
+    payload: { icon?: string | null; cover?: string | null; style?: Docs.PageStyle },
+  ) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/settings`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  setDocPageProtected: (pageId: string, isProtected: boolean) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/protection`, {
+      method: "PUT",
+      body: JSON.stringify({ is_protected: isProtected }),
+    }),
+
+  createSyncedBlock: (pageId: string, content: NonNullable<Docs.DocPage["content"]>) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/synced-blocks`, {
+      method: "POST",
+      body: JSON.stringify({ content }),
+    }),
+
+  listDocPageTasks: (pageId: string) =>
+    request<Docs.PageTask[]>(`/api/v1/doc-pages/${pageId}/tasks`),
+
+  setDocPageTask: (pageId: string, taskId: string, linked: boolean) =>
+    request<void>(`/api/v1/doc-pages/${pageId}/tasks/${taskId}`, {
+      method: linked ? "PUT" : "DELETE",
+    }),
+
+  duplicateDocPage: (pageId: string) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/duplicate`, { method: "POST" }),
+
+  listDocRevisions: (pageId: string) =>
+    request<Docs.DocRevisionSummary[]>(`/api/v1/doc-pages/${pageId}/revisions`),
+
+  getDocRevision: (pageId: string, revisionId: string) =>
+    request<Docs.DocRevision>(`/api/v1/doc-pages/${pageId}/revisions/${revisionId}`),
+
+  restoreDocRevision: (pageId: string, revisionId: string, expectedVersion: number) =>
+    request<Docs.DocPage>(`/api/v1/doc-pages/${pageId}/revisions/${revisionId}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ expected_version: expectedVersion }),
+    }),
+
+  /** Keeps edits that could not be saved in the page's history. */
+  keepDocConflictCopy: (pageId: string, payload: Pick<Docs.DocPage, "title" | "content">) =>
+    request<Docs.DocRevision>(`/api/v1/doc-pages/${pageId}/conflict-copies`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listDocComments: (pageId: string) =>
+    request<Docs.DocComment[]>(`/api/v1/doc-pages/${pageId}/comments`),
+
+  createDocComment: (
+    pageId: string,
+    payload: {
+      body: string;
+      parent_comment_id: string | null;
+      mention_user_ids: string[];
+      /** Only for the first comment of a thread. */
+      anchor?: { start: string; end: string; text: string };
+      assignee_user_id?: string;
+    },
+  ) =>
+    request<Docs.DocComment>(`/api/v1/doc-pages/${pageId}/comments`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updateDocComment: (
+    commentId: string,
+    payload: { resolved?: boolean; assignee_user_id?: string | null },
+  ) =>
+    request<Docs.DocComment>(`/api/v1/doc-comments/${commentId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  getTaskReferences: (taskIds: string[]) =>
+    request<Docs.TaskReference[]>(
+      `/api/v1/task-references?${new URLSearchParams(taskIds.map((id) => ["ids", id])).toString()}`,
+    ),
+
+  getPageReferences: (pageIds: string[]) =>
+    request<Docs.PageReference[]>(
+      `/api/v1/page-references?${new URLSearchParams(pageIds.map((id) => ["ids", id])).toString()}`,
+    ),
+
+  searchDocPages: (query: string) =>
+    request<Docs.PageReference[]>(
+      `/api/v1/page-search?${new URLSearchParams({ query }).toString()}`,
+    ),
+
+  listTaskDocPages: (taskId: string) =>
+    request<Docs.TaskDocPage[]>(`/api/v1/tasks/${taskId}/doc-pages`),
+
+  listPlans: () => request<import("@/features/plans/types").PlanSummary[]>("/api/v1/plans"),
+
+  getPlan: (planId: string) => request<import("@/features/plans/types").PlanDetail>(`/api/v1/plans/${planId}`),
+
+  createPlan: (payload: import("@/features/plans/types").PlanCreate) =>
+    request<import("@/features/plans/types").PlanDetail>("/api/v1/plans", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updatePlan: (planId: string, payload: import("@/features/plans/types").PlanUpdate) =>
+    request<import("@/features/plans/types").PlanDetail>(`/api/v1/plans/${planId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deletePlan: (planId: string) => request<void>(`/api/v1/plans/${planId}`, { method: "DELETE" }),
+
+  createPlanDay: (planId: string, payload: import("@/features/plans/types").PlanDayCreate) =>
+    request<import("@/features/plans/types").PlanDay>(`/api/v1/plans/${planId}/days`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updatePlanDay: (dayId: string, payload: import("@/features/plans/types").PlanDayUpdate) =>
+    request<import("@/features/plans/types").PlanDay>(`/api/v1/plan-days/${dayId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deletePlanDay: (dayId: string) => request<void>(`/api/v1/plan-days/${dayId}`, { method: "DELETE" }),
+
+  createPlanItem: (dayId: string, payload: { title: string }) =>
+    request<import("@/features/plans/types").PlanItem>(`/api/v1/plan-days/${dayId}/items`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  updatePlanItem: (itemId: string, payload: import("@/features/plans/types").PlanItemUpdate) =>
+    request<import("@/features/plans/types").PlanItem>(`/api/v1/plan-items/${itemId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  deletePlanItem: (itemId: string) =>
+    request<void>(`/api/v1/plan-items/${itemId}`, { method: "DELETE" }),
+
+  getBoardMembers: (boardId: string) =>
+    request<import("@/features/board/types").BoardMembers>(`/api/v1/boards/${boardId}/members`),
+
+  inviteBoardMember: (boardId: string, loginId: string) =>
+    request<import("@/features/board/types").BoardInviteResult>(`/api/v1/boards/${boardId}/members`, {
+      method: "POST",
+      body: JSON.stringify({ login_id: loginId }),
+    }),
+
+  /** Delete a status; tasks in an active status move to `moveToColumnId` first. */
+  deleteColumnMovingTasks: (columnId: string, moveToColumnId: string | null) =>
+    request<void>(
+      `/api/v1/columns/${columnId}${moveToColumnId ? `?move_to_column_id=${moveToColumnId}` : ""}`,
+      { method: "DELETE" },
+    ),
+
+  /** Owner removes a member, or pass your own id to leave the board. */
+  removeBoardMember: (boardId: string, userId: string) =>
+    request<void>(`/api/v1/boards/${boardId}/members/${userId}`, { method: "DELETE" }),
+
 };

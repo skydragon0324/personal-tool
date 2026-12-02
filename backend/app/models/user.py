@@ -16,16 +16,16 @@ if TYPE_CHECKING:
     from app.models.note import Note
     from app.models.schedule_entry import ScheduleEntry
     from app.models.schedule_occurrence_state import ScheduleOccurrenceState
-    from app.models.task_recurrence import TaskRecurrenceSeries
     from app.models.user_session import UserSession
 
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = (Index("uq_users_email_lower", text("lower(email)"), unique=True),)
+    __table_args__ = (Index("uq_users_login_id_lower", text("lower(login_id)"), unique=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    # Stored lower-cased.
+    login_id: Mapped[str] = mapped_column(String(32), nullable=False)
     display_name: Mapped[str] = mapped_column(String(80), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     timezone: Mapped[str] = mapped_column(String(50), nullable=False, default="UTC")
@@ -57,11 +57,6 @@ class User(Base):
     )
     schedule_occurrence_states: Mapped[list[ScheduleOccurrenceState]] = relationship(
         "ScheduleOccurrenceState",
-        back_populates="user",
-        cascade="all, delete-orphan",
-    )
-    task_recurrence_series: Mapped[list[TaskRecurrenceSeries]] = relationship(
-        "TaskRecurrenceSeries",
         back_populates="user",
         cascade="all, delete-orphan",
     )

@@ -1,5 +1,3 @@
-"use client";
-
 import {
   FormEvent,
   useCallback,
@@ -8,8 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Select } from "@mantine/core";
-import { DatePickerInput } from "@mantine/dates";
+import { MultiSelect, Select } from "@mantine/core";
 import {
   Alert,
   Button,
@@ -29,26 +26,17 @@ import {
 import type { Editor } from "@tiptap/react";
 
 import type {
-  EditScope,
   Priority,
   TaskCreate,
   TaskDetail,
   TaskLinkInput,
   TiptapJSON,
 } from "@/features/board/types";
+import { DatePickerInput } from "@/lib/date-pickers";
+import { useBoardMembers } from "@/features/board/hooks/use-board-members";
 import { useCategories, useCreateCategory } from "@/features/board/hooks/use-categories";
 import { todayISO } from "@/lib/dates";
 import { CategoryCombobox } from "./category-combobox";
-import {
-  RecurrenceFields,
-  buildRecurrenceInput,
-  presetFromRecurrence,
-  repeatUnitFromRecurrence,
-  type RepeatEnd,
-  type RepeatPreset,
-  type RepeatUnit,
-} from "./recurrence-fields";
-import { RecurrenceScopeDialog } from "./recurrence-scope-dialog";
 import { descriptionToDoc } from "../utils/description-to-doc";
 import {
   createPendingImageId,
@@ -56,13 +44,61 @@ import {
   replacePendingImageSrc,
   sanitizeContentForPersist,
 } from "../utils/pending-images";
-import { TaskRichTextEditor } from "./task-rich-text-editor";
+import { type EditorImage, TaskRichTextEditor } from "./task-rich-text-editor";
+import { ImageAnnotator } from "./image-annotator";
+import { ImageGallery } from "./image-gallery";
+import { galleryIndexOf, taskGalleryImages } from "../utils/gallery-images";
+import { ScreenshotButton } from "./screenshot-button";
+import { fetchImageBlob } from "../utils/screen-capture";
+import { t } from "@/i18n";
 
 interface PendingFile {
   id: string;
   file: File;
   previewUrl?: string;
   error?: string;
+}
+
+interface FormValues {
+  title: string;
+  priority: Priority;
+  startDate: string;
+  dueDate: string;
+  categoryId: string | null;
+  content: TiptapJSON | null;
+  links: TaskLinkInput[];
+  assigneeIds: string[];
+}
+
+/** What the form shows for a task (or a blank new one, starting and due on `newDueDate`) before any edits. */
+function formValuesFrom(initial: TaskDetail | null | undefined, newDueDate?: string): FormValues {
+  if (!initial) {
+    return {
+      title: "",
+      priority: "medium",
+      startDate: newDueDate || todayISO(),
+      dueDate: newDueDate || todayISO(),
+      categoryId: null,
+      content: null,
+      links: [],
+      assigneeIds: [],
+    };
+  }
+  return {
+    title: initial.title,
+    priority: initial.priority,
+    startDate: initial.start_date ?? initial.due_date,
+    dueDate: initial.due_date,
+    categoryId: initial.category.id,
+    content: initial.content ?? (initial.description ? descriptionToDoc(initial.description) : null),
+    links: initial.links.map((link) => ({
+      id: link.id,
+      label: link.label,
+      url: link.url,
+      position: link.position,
+    })),
+    assigneeIds: (initial.assignees ?? []).map((person) => person.id),
+  };
 }
 
 interface TaskFormProps {
@@ -73,10 +109,14 @@ interface TaskFormProps {
   submitting?: boolean;
   onSubmit: (payload: TaskCreate, pendingFiles: File[], existingId?: string) => Promise<TaskDetail>;
   onCancel?: () => void;
+  /** Called after a successful save; leaves the form without asking about unsaved edits. Defaults to onCancel. */
+  onSaved?: () => void;
   onUploadFile?: (taskId: string, file: File) => Promise<{ download_url: string | null }>;
   onPatchContent?: (taskId: string, content: TiptapJSON) => Promise<void>;
   onDeleteAttachment?: (attachmentId: string) => Promise<void>;
   uploading?: boolean;
+  /** Called when the form gains or loses unsaved edits. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 export function TaskForm({
@@ -87,84 +127,89 @@ export function TaskForm({
   submitting = false,
   onSubmit,
   onCancel,
+  onSaved,
   onUploadFile,
   onPatchContent,
   onDeleteAttachment,
   uploading,
+  onDirtyChange,
 }: TaskFormProps) {
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<Priority>("medium");
-  const [repeatPreset, setRepeatPreset] = useState<RepeatPreset>("none");
-  const [customInterval, setCustomInterval] = useState(1);
-  const [customUnit, setCustomUnit] = useState<RepeatUnit>("weeks");
-  const [customWeekdays, setCustomWeekdays] = useState<number[]>([0, 1, 2, 3, 4]);
-  const [repeatEnd, setRepeatEnd] = useState<RepeatEnd>("never");
-  const [untilDate, setUntilDate] = useState<string | null>(null);
-  const [occurrenceCount, setOccurrenceCount] = useState(10);
-  const [pendingScopePayload, setPendingScopePayload] = useState<TaskCreate | null>(null);
-  const [pendingStopPayload, setPendingStopPayload] = useState<TaskCreate | null>(null);
-  const [taskStartDate, setTaskStartDate] = useState(initial?.start_date ?? todayISO());
-  const [taskDueDate, setTaskDueDate] = useState(initial?.due_date ?? todayISO());
+  const [taskStartDate, setTaskStartDate] = useState(initial?.start_date ?? (dueDate || todayISO()));
+  const [taskDueDate, setTaskDueDate] = useState(initial?.due_date ?? (dueDate || todayISO()));
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [content, setContent] = useState<TiptapJSON | null>(null);
   const [links, setLinks] = useState<TaskLinkInput[]>([]);
+  const [assigneeIds, setAssigneeIds] = useState<string[]>([]);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [pendingImages, setPendingImages] = useState<PendingInlineImage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [savedTaskId, setSavedTaskId] = useState<string | null>(initial?.id ?? null);
   const [altDraft, setAltDraft] = useState("");
   const [altFile, setAltFile] = useState<File | null>(null);
+  /** The image open in the markup editor: a new screenshot (no target) or an image already in the text. */
+  const [annotating, setAnnotating] = useState<{ source: Blob; target: EditorImage | null } | null>(null);
   const editorRef = useRef<Editor | null>(null);
 
   const categoriesQuery = useCategories(boardId);
   const createCategory = useCreateCategory(boardId);
+  const membersQuery = useBoardMembers(boardId);
+  const people = useMemo(() => membersQuery.data?.people ?? [], [membersQuery.data]);
+  const shared = people.length > 1;
+  const assigneeOptions = useMemo(() => {
+    const options = people.map((person) => ({ value: person.user_id, label: person.display_name }));
+    // Keep current assignees selectable even if the member list has not loaded yet.
+    for (const current of initial?.assignees ?? []) {
+      if (!options.some((option) => option.value === current.id)) {
+        options.push({ value: current.id, label: current.display_name });
+      }
+    }
+    return options;
+  }, [initial?.assignees, people]);
   const categories = categoriesQuery.data ?? [];
 
+  // Reset the form only when the task identity changes. A refetch of the same task (e.g. after an
+  // image upload or attachment delete) yields a new `initial` object and must not wipe unsaved edits.
+  const initialRef = useRef(initial);
+  initialRef.current = initial;
+  const initialId = initial?.id ?? null;
+
+  // The form as last reset; anything different from it is an unsaved edit.
+  const [baseline, setBaseline] = useState(() => JSON.stringify(formValuesFrom(initial, dueDate)));
+
   useEffect(() => {
-    if (initial) {
-      setTitle(initial.title);
-      setPriority(initial.priority);
-      setTaskStartDate(initial.start_date ?? initial.due_date);
-      setTaskDueDate(initial.due_date);
-      setCategoryId(initial.category.id);
-      setContent(
-        initial.content ??
-          (initial.description ? descriptionToDoc(initial.description) : null),
-      );
-      setLinks(
-        initial.links.map((link) => ({
-          id: link.id,
-          label: link.label,
-          url: link.url,
-          position: link.position,
-        })),
-      );
-      setSavedTaskId(initial.id);
-      setRepeatPreset(presetFromRecurrence(initial.recurrence));
-      setCustomInterval(initial.recurrence?.interval ?? 1);
-      setCustomUnit(repeatUnitFromRecurrence(initial.recurrence));
-      setCustomWeekdays(initial.recurrence?.weekdays?.length ? initial.recurrence.weekdays : [0, 1, 2, 3, 4]);
-      setRepeatEnd(
-        initial.recurrence?.until_date ? "date" : initial.recurrence?.occurrence_limit ? "count" : "never",
-      );
-      setUntilDate(initial.recurrence?.until_date ?? null);
-      setOccurrenceCount(initial.recurrence?.occurrence_limit ?? 10);
-    } else {
-      setTitle("");
-      setPriority("medium");
-      setTaskStartDate(todayISO());
-      setTaskDueDate(todayISO());
-      setCategoryId(null);
-      setContent(null);
-      setLinks([]);
-      setSavedTaskId(null);
-      setRepeatPreset("none");
-      setRepeatEnd("never");
-    }
+    const values = formValuesFrom(initialRef.current, dueDate);
+    setBaseline(JSON.stringify(values));
+    setTitle(values.title);
+    setPriority(values.priority);
+    setTaskStartDate(values.startDate);
+    setTaskDueDate(values.dueDate);
+    setCategoryId(values.categoryId);
+    setContent(values.content);
+    setLinks(values.links);
+    setSavedTaskId(initialRef.current?.id ?? null);
+    setAssigneeIds(values.assigneeIds);
     setPendingFiles([]);
     setPendingImages([]);
     setError(null);
-  }, [initial, dueDate]);
+  }, [initialId, dueDate]);
+
+  // Unsaved edits: the form differs from what it was reset to, or files are waiting to upload.
+  const currentValues: FormValues = {
+    title,
+    priority,
+    startDate: taskStartDate,
+    dueDate: taskDueDate,
+    categoryId,
+    content,
+    links,
+    assigneeIds,
+  };
+  const dirty = JSON.stringify(currentValues) !== baseline || pendingFiles.length > 0 || pendingImages.length > 0;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const handleEditorReady = useCallback((editor: Editor | null) => {
     editorRef.current = editor;
@@ -174,6 +219,10 @@ export function TaskForm({
     () => (initial?.attachments ?? []).filter((a) => a.attachment_kind === "image"),
     [initial],
   );
+  // The gallery thumbnails open a viewer that steps through these same images.
+  const galleryImages = useMemo(() => taskGalleryImages(null, imageAttachments), [imageAttachments]);
+  const [galleryIndex, setGalleryIndex] = useState<number | null>(null);
+  const closeGallery = useCallback(() => setGalleryIndex(null), []);
 
   function insertLocalImage(file: File, alt: string) {
     const pendingId = createPendingImageId();
@@ -212,7 +261,7 @@ export function TaskForm({
           .run();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Image upload failed");
+      setError(err instanceof Error ? err.message : t("taskForm.imageUploadFailed"));
     }
   }
 
@@ -227,6 +276,103 @@ export function TaskForm({
     const alt = altDraft.trim() || altFile.name;
     const file = altFile;
     setAltFile(null);
+    insertImage(file, alt);
+  }
+
+  /** Pasted or dropped images go straight in, named after the file (no alt-text step). */
+  function insertPastedImages(files: File[]) {
+    files.forEach((file, index) => {
+      const named = namePastedImage(file, index);
+      insertImage(named, named.name.replace(/\.[^.]+$/, ""));
+    });
+  }
+
+  /** Opens an image already in the text in the markup editor. */
+  async function openImageForAnnotation(image: EditorImage) {
+    setError(null);
+    try {
+      setAnnotating({ source: await fetchImageBlob(image.src), target: image });
+    } catch {
+      setError(t("taskForm.couldNotOpenImage"));
+    }
+  }
+
+  function finishAnnotation(result: Blob) {
+    const current = annotating;
+    setAnnotating(null);
+    if (!current) return;
+    if (!current.target) {
+      const file = datedImageFile(result, t("taskForm.screenshotName"));
+      insertImage(file, file.name.replace(/\.[^.]+$/, ""));
+      return;
+    }
+    void replaceImage(current.target, editedImageFile(result, current.target.alt));
+  }
+
+  /** Points the image node that showed `target` at a new picture. False if it is no longer in the text. */
+  function setImageAttrs(target: EditorImage, attrs: Record<string, unknown>): boolean {
+    const editor = editorRef.current;
+    if (!editor || editor.isDestroyed) return false;
+    const doc = editor.state.doc;
+    let pos: number | null = null;
+    const atTarget = doc.nodeAt(target.pos);
+    if (atTarget?.type.name === "image" && atTarget.attrs.src === target.src) {
+      pos = target.pos;
+    } else {
+      // The text changed while the editor was open; find the same image by its source.
+      doc.descendants((node, nodePos) => {
+        if (pos !== null) return false;
+        if (node.type.name === "image" && node.attrs.src === target.src) pos = nodePos;
+        return true;
+      });
+    }
+    if (pos === null) return false;
+    const imagePos: number = pos;
+    return editor
+      .chain()
+      .command(({ tr }) => {
+        const node = tr.doc.nodeAt(imagePos);
+        if (!node) return false;
+        tr.setNodeMarkup(imagePos, undefined, { ...node.attrs, ...attrs });
+        return true;
+      })
+      .run();
+  }
+
+  /** Swaps an image in the text for its marked-up version, uploading it like any other image. */
+  async function replaceImage(target: EditorImage, file: File) {
+    const alt = target.alt || file.name.replace(/\.[^.]+$/, "");
+    const dropOldPending = () => {
+      if (target.pendingId) {
+        setPendingImages((current) => current.filter((item) => item.pendingId !== target.pendingId));
+      }
+    };
+    const taskId = savedTaskId ?? initial?.id;
+    if (taskId && onUploadFile) {
+      try {
+        const uploaded = await onUploadFile(taskId, file);
+        if (!uploaded.download_url) throw new Error(t("taskForm.noUploadUrl"));
+        if (!setImageAttrs(target, { src: uploaded.download_url, alt, pendingId: null })) {
+          editorRef.current?.chain().focus().setImage({ src: uploaded.download_url, alt }).run();
+        }
+        dropOldPending();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : t("taskForm.imageUploadFailed"));
+      }
+      return;
+    }
+    const pendingId = createPendingImageId();
+    const blobUrl = URL.createObjectURL(file);
+    if (!setImageAttrs(target, { src: blobUrl, alt, pendingId })) {
+      URL.revokeObjectURL(blobUrl);
+      insertLocalImage(file, alt);
+      return;
+    }
+    dropOldPending();
+    setPendingImages((current) => [...current, { pendingId, file, alt, blobUrl }]);
+  }
+
+  function insertImage(file: File, alt: string) {
     const taskId = savedTaskId ?? initial?.id;
     if (taskId && onUploadFile) {
       void insertUploadedImage(file, alt);
@@ -244,9 +390,9 @@ export function TaskForm({
     const failed: PendingInlineImage[] = [];
     for (const image of images) {
       try {
-        if (!onUploadFile) throw new Error("Uploads are not available");
+        if (!onUploadFile) throw new Error(t("taskForm.uploadsUnavailable"));
         const uploaded = await onUploadFile(taskId, image.file);
-        if (!uploaded.download_url) throw new Error("Upload URL was not returned");
+        if (!uploaded.download_url) throw new Error(t("taskForm.noUploadUrl"));
         replacements.push({ pendingId: image.pendingId, src: uploaded.download_url });
       } catch (err) {
         failed.push({
@@ -281,7 +427,7 @@ export function TaskForm({
         return failed.length ? [...remaining, ...failed] : remaining;
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Image retry failed");
+      setError(err instanceof Error ? err.message : t("taskForm.imageRetryFailed"));
     }
   }
 
@@ -289,29 +435,19 @@ export function TaskForm({
     event.preventDefault();
     setError(null);
     if (!title.trim()) {
-      setError("Enter a title.");
+      setError(t("taskForm.enterTitle"));
       return;
     }
     if (!categoryId) {
-      setError("Choose a category.");
+      setError(t("taskForm.chooseCategory"));
       return;
     }
     if (taskStartDate > taskDueDate) {
-      setError("Start date must be on or before due date.");
+      setError(t("taskForm.startAfterDue"));
       return;
     }
     try {
       const persistableContent = sanitizeContentForPersist(content);
-      const recurrence = buildRecurrenceInput({
-        preset: repeatPreset,
-        startDate: taskStartDate,
-        customInterval,
-        customUnit,
-        customWeekdays,
-        end: repeatEnd,
-        untilDate,
-        occurrenceCount,
-      });
       const payload: TaskCreate = {
         column_id: initial?.column_id ?? columnId,
         category_id: categoryId,
@@ -325,19 +461,11 @@ export function TaskForm({
           ...link,
           position: index,
         })),
-        recurrence,
+        assignee_ids: assigneeIds,
       };
-      if (initial?.recurrence?.series_id) {
-        if (recurrence === null) {
-          setPendingStopPayload(payload);
-          return;
-        }
-        setPendingScopePayload(payload);
-        return;
-      }
       await submitPayload(payload);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the task.");
+      setError(err instanceof Error ? err.message : t("taskForm.couldNotSave"));
     }
   }
 
@@ -360,13 +488,13 @@ export function TaskForm({
         setContent(nextContent);
         setPendingImages(failed);
         if (failed.length) {
-          setError("The task was saved, but some inline images failed to upload.");
+          setError(t("taskForm.inlineImagesFailed"));
           return;
         }
       }
-      onCancel?.();
+      (onSaved ?? onCancel)?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the task");
+      setError(err instanceof Error ? err.message : t("taskForm.couldNotSave"));
     }
   }
 
@@ -384,12 +512,13 @@ export function TaskForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex max-h-[min(85vh,900px)] flex-col">
+    // Fills its container; only the fields area scrolls so the action buttons stay visible.
+    <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
         <section className="space-y-3">
-          <Title order={5}>Basics</Title>
+          <Title order={5}>{t("taskForm.basics")}</Title>
           <TextInput
-            label="Title"
+            label={t("taskForm.title")}
             value={title}
             onChange={(e) => setTitle(e.currentTarget.value)}
             maxLength={160}
@@ -405,7 +534,7 @@ export function TaskForm({
           />
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <DatePickerInput
-              label="Start date"
+              label={t("taskForm.startDate")}
               value={taskStartDate}
               onChange={(value) => {
                 if (typeof value === "string" && value) setTaskStartDate(value);
@@ -413,7 +542,7 @@ export function TaskForm({
               valueFormat="MMM D, YYYY"
             />
             <DatePickerInput
-              label="Due date"
+              label={t("taskForm.dueDate")}
               value={taskDueDate}
               onChange={(value) => {
                 if (typeof value === "string" && value) setTaskDueDate(value);
@@ -421,28 +550,24 @@ export function TaskForm({
               valueFormat="MMM D, YYYY"
             />
           </SimpleGrid>
-          <RecurrenceFields
-            preset={repeatPreset}
-            onPresetChange={setRepeatPreset}
-            customInterval={customInterval}
-            onCustomIntervalChange={setCustomInterval}
-            customUnit={customUnit}
-            onCustomUnitChange={setCustomUnit}
-            customWeekdays={customWeekdays}
-            onCustomWeekdaysChange={setCustomWeekdays}
-            end={repeatEnd}
-            onEndChange={setRepeatEnd}
-            untilDate={untilDate}
-            onUntilDateChange={setUntilDate}
-            occurrenceCount={occurrenceCount}
-            onOccurrenceCountChange={setOccurrenceCount}
+          <MultiSelect
+            label={t("task.assignTo")}
+            description={shared ? t("taskForm.assignHintShared") : t("taskForm.assignHintSolo")}
+            placeholder={assigneeIds.length ? undefined : t("filters.unassigned")}
+            data={assigneeOptions}
+            value={assigneeIds}
+            onChange={setAssigneeIds}
+            clearable
+            searchable
+            hidePickedOptions
+            maw={520}
           />
           <Select
-              label="Priority"
+              label={t("task.priority")}
               data={[
-                { value: "low", label: "Low" },
-                { value: "medium", label: "Medium" },
-                { value: "high", label: "High" },
+                { value: "low", label: t("task.priorityLow") },
+                { value: "medium", label: t("task.priorityMedium") },
+                { value: "high", label: t("task.priorityHigh") },
               ]}
               value={priority}
               onChange={(value) => {
@@ -454,12 +579,20 @@ export function TaskForm({
         <Divider />
 
         <section className="space-y-3">
-          <Title order={5}>Details</Title>
+          <div>
+            <Title order={5}>{t("taskForm.details")}</Title>
+            <Text size="xs" c="dimmed">
+              {t("taskForm.pasteImageHint")}
+            </Text>
+          </div>
           <TaskRichTextEditor
             value={content}
             onChange={setContent}
             onEditorReady={handleEditorReady}
+            onImageFiles={insertPastedImages}
+            onAnnotateImage={(image) => void openImageForAnnotation(image)}
             extraToolbar={
+              <>
               <FileButton
                 accept="image/*"
                 onChange={(file) => {
@@ -474,10 +607,18 @@ export function TaskForm({
                     type="button"
                     loading={uploading}
                   >
-                    Insert image
+                    {t("taskForm.insertImage")}
                   </Button>
                 )}
               </FileButton>
+              <ScreenshotButton
+                onCaptured={(image) => {
+                  setError(null);
+                  setAnnotating({ source: image, target: null });
+                }}
+                onError={setError}
+              />
+              </>
             }
           />
           {pendingImages.length > 0 ? (
@@ -486,7 +627,7 @@ export function TaskForm({
                 <Alert
                   key={image.pendingId}
                   color={image.error ? "red" : "yellow"}
-                  title={image.error ? "Inline image failed" : "Will upload after save"}
+                  title={image.error ? t("taskForm.inlineImageFailed") : t("taskForm.willUploadAfterSave")}
                 >
                   <Group justify="space-between">
                     <Text size="sm">{image.alt || image.file.name}</Text>
@@ -496,7 +637,7 @@ export function TaskForm({
                         type="button"
                         onClick={() => void retryInlineImage(image.pendingId)}
                       >
-                        Retry
+                        {t("common.retry")}
                       </Button>
                     ) : null}
                   </Group>
@@ -510,7 +651,7 @@ export function TaskForm({
 
         <section className="space-y-3">
           <Group justify="space-between">
-            <Title order={5}>Reference links</Title>
+            <Title order={5}>{t("taskForm.referenceLinks")}</Title>
             <Button
               size="xs"
               variant="light"
@@ -522,7 +663,7 @@ export function TaskForm({
                 ])
               }
             >
-              Add link
+              {t("taskForm.addLink")}
             </Button>
           </Group>
           <Stack gap="sm">
@@ -530,7 +671,7 @@ export function TaskForm({
               <Paper key={link.id ?? index} withBorder p="sm" radius="md">
                 <SimpleGrid cols={{ base: 1, sm: 2 }}>
                   <TextInput
-                    label="Name"
+                    label={t("taskForm.linkName")}
                     value={link.label}
                     onChange={(e) => {
                       const label = e.currentTarget.value;
@@ -542,7 +683,7 @@ export function TaskForm({
                     }}
                   />
                   <TextInput
-                    label="URL"
+                    label={t("taskForm.linkUrl")}
                     value={link.url}
                     onChange={(e) => {
                       const url = e.currentTarget.value;
@@ -564,14 +705,14 @@ export function TaskForm({
                       setLinks((current) => current.filter((_, i) => i !== index))
                     }
                   >
-                    Remove
+                    {t("taskForm.remove")}
                   </Button>
                 </Group>
               </Paper>
             ))}
             {links.length === 0 ? (
               <Text size="sm" c="dimmed">
-                No reference links.
+                {t("taskForm.noReferenceLinks")}
               </Text>
             ) : null}
           </Stack>
@@ -581,7 +722,7 @@ export function TaskForm({
 
         <section className="space-y-3">
           <Group justify="space-between">
-            <Title order={5}>Attachments</Title>
+            <Title order={5}>{t("taskForm.attachments")}</Title>
             <FileButton
               multiple
               onChange={(files) => {
@@ -592,7 +733,7 @@ export function TaskForm({
             >
               {(props) => (
                 <Button {...props} size="xs" variant="light" type="button">
-                  Add files
+                  {t("taskForm.addFiles")}
                 </Button>
               )}
             </FileButton>
@@ -601,7 +742,7 @@ export function TaskForm({
           {pendingFiles.length > 0 ? (
             <Stack gap="xs">
               <Text size="sm" fw={500}>
-                Will upload after save
+                {t("taskForm.willUploadAfterSave")}
               </Text>
               {pendingFiles.map((item) => (
                 <Paper key={item.id} withBorder p="xs" radius="md">
@@ -618,7 +759,7 @@ export function TaskForm({
                         )
                       }
                     >
-                      Remove
+                      {t("taskForm.remove")}
                     </Button>
                   </Group>
                   {item.error ? (
@@ -655,7 +796,7 @@ export function TaskForm({
                           target="_blank"
                           rel="noreferrer"
                         >
-                          Download
+                          {t("taskForm.download")}
                         </Text>
                       ) : null}
                     </div>
@@ -664,7 +805,7 @@ export function TaskForm({
                         variant="subtle"
                         color="red"
                         onClick={() => void onDeleteAttachment(attachment.id)}
-                        aria-label="Remove attachment"
+                        aria-label={t("taskForm.removeAttachment")}
                       >
                         ×
                       </ActionIcon>
@@ -678,22 +819,29 @@ export function TaskForm({
           {imageAttachments.length > 0 ? (
             <div>
               <Text size="sm" fw={500} mb="xs">
-                Image gallery
+                {t("taskForm.imageGallery")}
               </Text>
               <SimpleGrid cols={{ base: 2, sm: 3 }}>
                 {imageAttachments.map((image) =>
                   image.download_url ? (
-                    <Image
+                    <button
                       key={image.id}
-                      src={image.download_url}
-                      alt={image.original_name}
-                      radius="md"
-                      h={100}
-                      fit="cover"
-                    />
+                      type="button"
+                      onClick={() => setGalleryIndex(galleryIndexOf(galleryImages, image.download_url))}
+                      aria-label={t("tasks.viewImage", { name: image.original_name })}
+                      className="block cursor-zoom-in rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--app-primary)]"
+                    >
+                      <Image src={image.download_url} alt={image.original_name} radius="md" h={100} fit="cover" />
+                    </button>
                   ) : null,
                 )}
               </SimpleGrid>
+              <ImageGallery
+                images={galleryImages}
+                index={galleryIndex}
+                onIndexChange={setGalleryIndex}
+                onClose={closeGallery}
+              />
             </div>
           ) : null}
         </section>
@@ -707,11 +855,11 @@ export function TaskForm({
 
       <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--app-border)] pt-3">
         <Button type="submit" loading={submitting || createCategory.isPending}>
-          {initial || savedTaskId ? "Save changes" : "Add task"}
+          {initial || savedTaskId ? t("taskForm.saveChanges") : t("taskForm.addTask")}
         </Button>
         {onCancel ? (
           <Button type="button" variant="default" onClick={onCancel}>
-            Cancel
+            {t("common.cancel")}
           </Button>
         ) : null}
       </div>
@@ -719,76 +867,58 @@ export function TaskForm({
       <Modal
         opened={altFile !== null}
         onClose={() => setAltFile(null)}
-        title="Image alt text"
+        title={t("taskForm.imageAltTitle")}
         size="sm"
       >
         <Stack>
           <TextInput
-            label="Alt text"
+            label={t("taskForm.altText")}
             value={altDraft}
             onChange={(event) => setAltDraft(event.currentTarget.value)}
-            description="Describe the image for accessibility."
+            description={t("taskForm.altTextHint")}
           />
           <Group justify="flex-end">
             <Button variant="default" type="button" onClick={() => setAltFile(null)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button type="button" onClick={confirmImageAlt}>
-              Insert
+              {t("taskForm.insert")}
             </Button>
           </Group>
         </Stack>
       </Modal>
-      <RecurrenceScopeDialog
-        open={pendingScopePayload !== null}
-        mode="edit"
-        taskTitle={title}
-        submitting={submitting}
-        onClose={() => setPendingScopePayload(null)}
-        onConfirm={(scope) => {
-          if (!pendingScopePayload) return;
-          const next: TaskCreate = {
-            ...pendingScopePayload,
-            edit_scope: scope as EditScope,
-            recurrence: scope === "this" ? undefined : pendingScopePayload.recurrence,
-          };
-          setPendingScopePayload(null);
-          void submitPayload(next);
-        }}
+      <ImageAnnotator
+        source={annotating?.source ?? null}
+        startWithCrop={annotating !== null && annotating.target === null}
+        onCancel={() => setAnnotating(null)}
+        onDone={finishAnnotation}
       />
-      <Modal
-        opened={pendingStopPayload !== null}
-        onClose={() => setPendingStopPayload(null)}
-        title="Stop repeating?"
-        size="sm"
-      >
-        <Stack>
-          <Text size="sm">
-            This series will stop repeating. Existing tasks are kept.
-          </Text>
-          <Group justify="flex-end">
-            <Button variant="default" type="button" onClick={() => setPendingStopPayload(null)}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              loading={submitting}
-              onClick={() => {
-                if (!pendingStopPayload) return;
-                const next: TaskCreate = {
-                  ...pendingStopPayload,
-                  recurrence: null,
-                };
-                delete next.edit_scope;
-                setPendingStopPayload(null);
-                void submitPayload(next);
-              }}
-            >
-              Stop repeating
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
     </form>
   );
+}
+
+/**
+ * Screenshots arrive as "image.png"; give them a dated name so several pasted images can be told
+ * apart in the file list.
+ */
+export function namePastedImage(file: File, index = 0, now = new Date()): File {
+  if (!/^image\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name) && file.name) return file;
+  return datedImageFile(file, t("taskForm.pastedImageName"), index, now);
+}
+
+/** "<label> 2026-11-05 09.04.07.png", with " (2)" and so on for later images taken at the same moment. */
+export function datedImageFile(image: Blob, label: string, index = 0, now = new Date()): File {
+  const extension = (image.type.split("/")[1] || "png").replace("jpeg", "jpg");
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
+  const suffix = index ? ` (${index + 1})` : "";
+  return new File([image], `${label} ${stamp}${suffix}.${extension}`, { type: image.type || "image/png" });
+}
+
+/** "<alt> (edited).png"; editing again does not stack another "(edited)". */
+export function editedImageFile(image: Blob, alt: string): File {
+  const marker = ` (${t("annotator.edited")})`;
+  const base = (alt.trim() || t("taskForm.pastedImageName")).replace(/\.[^.]+$/, "");
+  const name = base.endsWith(marker) ? base : `${base}${marker}`;
+  return new File([image], `${name}.png`, { type: image.type || "image/png" });
 }

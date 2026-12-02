@@ -8,7 +8,6 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.schemas.category import CategorySummary
-from app.schemas.recurrence import EditScope, RecurrenceInput, RecurrenceRead
 from app.services.url_validation import validate_http_url
 
 
@@ -52,16 +51,36 @@ class TaskAttachmentRead(BaseModel):
     download_url: str | None = None
 
 
-class SubtaskRead(BaseModel):
+class TaskAssigneeRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    display_name: str
+    login_id: str
+
+
+class SubtaskRead(BaseModel):
+    """A sub-task as listed under its parent. Open the sub-task itself for full details."""
+
+    id: uuid.UUID
+    # The parent task.
     task_id: uuid.UUID
     title: str
     is_completed: bool
     position: int
+    column_id: uuid.UUID
+    start_date: date
+    due_date: date
+    priority: Priority
+    completed_at: datetime | None
+    assignees: list[TaskAssigneeRead] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
+
+
+class TaskParentRead(BaseModel):
+    id: uuid.UUID
+    title: str
 
 
 class TaskSummaryRead(BaseModel):
@@ -86,7 +105,7 @@ class TaskSummaryRead(BaseModel):
     subtask_total: int = 0
     subtask_completed: int = 0
     category: CategorySummary
-    recurrence: RecurrenceRead | None = None
+    assignees: list[TaskAssigneeRead] = Field(default_factory=list)
 
 
 class TaskDetailRead(BaseModel):
@@ -105,17 +124,20 @@ class TaskDetailRead(BaseModel):
     position: int
     version: int
     completed_at: datetime | None
+    remind_at: datetime | None = None
+    assignees: list[TaskAssigneeRead] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
     links: list[TaskLinkRead]
     attachments: list[TaskAttachmentRead]
     subtasks: list[SubtaskRead] = Field(default_factory=list)
+    # Set when this task is a sub-task.
+    parent: TaskParentRead | None = None
     category: CategorySummary
-    recurrence: RecurrenceRead | None = None
 
 
 class SubtaskCreate(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
+    title: str = Field(min_length=1, max_length=160)
 
     @field_validator("title")
     @classmethod
@@ -127,7 +149,7 @@ class SubtaskCreate(BaseModel):
 
 
 class SubtaskUpdate(BaseModel):
-    title: str | None = Field(default=None, min_length=1, max_length=200)
+    title: str | None = Field(default=None, min_length=1, max_length=160)
     is_completed: bool | None = None
 
     @field_validator("title")
@@ -147,6 +169,12 @@ class SubtaskReorder(BaseModel):
     after_subtask_id: uuid.UUID | None = None
 
 
+def _require_aware(value: datetime | None) -> datetime | None:
+    if value is not None and value.tzinfo is None:
+        raise ValueError("remind_at must include a timezone offset")
+    return value
+
+
 class TaskCreate(BaseModel):
     column_id: uuid.UUID
     category_id: uuid.UUID
@@ -157,7 +185,14 @@ class TaskCreate(BaseModel):
     due_date: date
     priority: Priority = Priority.medium
     links: list[TaskLinkInput] = Field(default_factory=list)
-    recurrence: RecurrenceInput | None = None
+    remind_at: datetime | None = None
+    # Everyone on the board this task is assigned to; an empty list clears it.
+    assignee_ids: list[uuid.UUID] | None = None
+
+    @field_validator("remind_at")
+    @classmethod
+    def _remind_at(cls, value: datetime | None) -> datetime | None:
+        return _require_aware(value)
 
     @model_validator(mode="after")
     def _dates(self) -> "TaskCreate":
@@ -177,8 +212,14 @@ class TaskUpdate(BaseModel):
     priority: Priority | None = None
     category_id: uuid.UUID | None = None
     links: list[TaskLinkInput] | None = None
-    edit_scope: EditScope | None = None
-    recurrence: RecurrenceInput | None = None
+    remind_at: datetime | None = None
+    # Everyone on the board this task is assigned to; an empty list clears it.
+    assignee_ids: list[uuid.UUID] | None = None
+
+    @field_validator("remind_at")
+    @classmethod
+    def _remind_at(cls, value: datetime | None) -> datetime | None:
+        return _require_aware(value)
 
     @model_validator(mode="after")
     def _dates(self) -> "TaskUpdate":
@@ -197,6 +238,13 @@ class TaskMove(BaseModel):
     before_task_id: uuid.UUID | None = None
     after_task_id: uuid.UUID | None = None
     target_position: int | None = Field(default=None, ge=0)
+
+
+class TaskMoveToBoard(BaseModel):
+    board_id: uuid.UUID
+    # Defaults to the first open status on the target board.
+    column_id: uuid.UUID | None = None
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 # Back-compat alias used by older imports

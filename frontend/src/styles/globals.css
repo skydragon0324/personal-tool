@@ -1,0 +1,1774 @@
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-sans: "Manrope";
+  --font-display: "Fraunces";
+  --app-bg: #f3f6f9;
+  --app-surface: #ffffff;
+  --app-surface-elevated: #ffffff;
+  --app-surface-muted: #edf2f5;
+  --app-text: #182321;
+  --app-text-muted: #66756f;
+  --app-border: #dce5e1;
+  --app-primary: #0f766e;
+  --app-primary-hover: #0b5f59;
+  --app-primary-soft: #e4f4f1;
+  --app-shadow: 0 16px 44px rgba(31, 55, 50, 0.08);
+  --app-scrollbar: #aabbb5;
+  --app-scrollbar-hover: #7f948d;
+}
+
+[data-mantine-color-scheme="dark"] {
+  --app-bg: #0d1514;
+  --app-surface: #121d1b;
+  --app-surface-elevated: #172321;
+  --app-surface-muted: #1b2a27;
+  --app-text: #edf5f2;
+  --app-text-muted: #9cafaa;
+  --app-border: #2a3b37;
+  --app-primary: #43d5c2;
+  --app-primary-hover: #68e2d1;
+  --app-primary-soft: #153b36;
+  --app-shadow: 0 18px 52px rgba(0, 0, 0, 0.24);
+  --app-scrollbar: #48615b;
+  --app-scrollbar-hover: #648078;
+}
+
+/* Slightly denser than the 16px browser default; Tailwind and Mantine both size in rem. */
+html {
+  font-size: 15px;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background: var(--app-bg);
+  color: var(--app-text);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+#__next {
+  height: 100%;
+}
+
+body {
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(15, 118, 110, 0.06), transparent 28rem),
+    linear-gradient(180deg, color-mix(in srgb, var(--app-bg) 86%, white), var(--app-bg) 18rem);
+}
+
+[data-mantine-color-scheme="dark"] body {
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(67, 213, 194, 0.06), transparent 28rem),
+    linear-gradient(180deg, #101b19, var(--app-bg) 18rem);
+}
+
+::selection {
+  background: color-mix(in srgb, var(--app-primary) 24%, transparent);
+}
+
+/* A quiet, consistent scrollbar across the app's nested panels and board columns. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--app-scrollbar) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  min-height: 2.5rem;
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--app-scrollbar);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--app-scrollbar-hover);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.font-display {
+  font-family: var(--font-display), ui-serif, Georgia, serif;
+}
+
+.text-ink {
+  color: var(--app-text);
+}
+
+/* Board / Table / Progress switcher: quiet tabs with a soft highlight on the active one. */
+.board-view-tabs {
+  background: transparent;
+}
+
+.board-view-tabs .mantine-SegmentedControl-indicator {
+  background: var(--app-primary-soft);
+  border: 0;
+  box-shadow: none;
+}
+
+.board-view-tabs .mantine-SegmentedControl-control {
+  border: 0 !important;
+}
+
+.board-view-tabs .mantine-SegmentedControl-control::before {
+  display: none;
+}
+
+.board-view-tabs .mantine-SegmentedControl-label {
+  color: var(--app-text-muted);
+  font-weight: 500;
+}
+
+.board-view-tabs .mantine-SegmentedControl-label[data-active],
+.board-view-tabs .mantine-SegmentedControl-label:hover {
+  color: var(--app-primary);
+}
+
+/*
+ * Lists in the task rich-text editor and viewer. Tailwind's base reset removes list markers,
+ * so bring back numbers and bullets, and keep each checklist checkbox on the same line as its text.
+ */
+.mantine-RichTextEditor-content .ProseMirror ul:not([data-type="taskList"]),
+.mantine-RichTextEditor-content .ProseMirror ol {
+  margin: 0.25rem 0;
+  padding-left: 1.5rem;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ul:not([data-type="taskList"]) {
+  list-style: disc;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ul:not([data-type="taskList"]) ul:not([data-type="taskList"]) {
+  list-style: circle;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ul:not([data-type="taskList"]) ul:not([data-type="taskList"]) ul:not([data-type="taskList"]) {
+  list-style: square;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ol {
+  list-style: decimal;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ol ol {
+  list-style: lower-alpha;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ol ol ol {
+  list-style: lower-roman;
+}
+
+.mantine-RichTextEditor-content .ProseMirror li > p {
+  margin: 0;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  margin: 0.25rem 0;
+  padding-left: 0.25rem;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ul[data-type="taskList"] ul[data-type="taskList"] {
+  padding-left: 1.5rem;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ul[data-type="taskList"] > li > label {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  /* Line the checkbox up with the first line of text. */
+  height: 1.55em;
+  margin: 0;
+  user-select: none;
+}
+
+.mantine-RichTextEditor-content .ProseMirror ul[data-type="taskList"] > li > label input[type="checkbox"] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--app-primary);
+}
+
+.mantine-RichTextEditor-content .ProseMirror ul[data-type="taskList"] > li > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* Task details (read-only): images are thumbnails; clicking one opens the full image. */
+.task-content-viewer .ProseMirror img {
+  display: block;
+  width: auto;
+  max-width: min(100%, 14rem);
+  max-height: 10rem;
+  object-fit: contain;
+  margin: 0.25rem 0;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  cursor: zoom-in;
+  transition: box-shadow 120ms ease;
+}
+
+.task-content-viewer .ProseMirror img:hover,
+.task-content-viewer .ProseMirror img:focus-visible {
+  box-shadow: 0 0 0 2px var(--app-primary);
+  outline: none;
+}
+
+/*
+ * Image viewer (image-gallery.tsx). The modal and its dark stage have a fixed size that depends
+ * only on the browser window, never on the image, so nothing moves when the next image is shown.
+ * About 70% of the window on desktop, nearly all of it on tablets and phones. The image inside is
+ * only ever scaled down (max 100% of the stage, auto size, contain): small images keep their
+ * natural size and the dark stage letterboxes them.
+ *
+ * `--image-gallery-vh` is 1% of the screen height in the best unit the browser supports
+ * (screenHeight(1), set by the component). The component also sets the modal's 1rem spacing
+ * above and below and its matching max height, which the theme otherwise sets inline.
+ */
+.image-gallery-inner {
+  --modal-inner-x-offset: 2.5vw;
+}
+
+.image-gallery-content {
+  --modal-content-flex: 0 0 min(95vw, 100rem);
+}
+
+.image-gallery-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-gallery-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  /* Room left for the title bar, the controls and the spacing around the modal. */
+  height: max(12rem, min(calc(80 * var(--image-gallery-vh, 1vh)), 64rem, calc(100 * var(--image-gallery-vh, 1vh) - 11rem)));
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: #0b0b0c;
+}
+
+.image-gallery-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  transition: opacity 120ms ease;
+}
+
+.image-gallery-image[data-loading] {
+  opacity: 0;
+}
+
+/* Loading spinner and load error sit over the middle of the stage. */
+.image-gallery-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.image-gallery-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+}
+
+@media (min-width: 64em) {
+  .image-gallery-content {
+    --modal-content-flex: 0 0 min(70vw, 100rem);
+  }
+
+  .image-gallery-stage {
+    height: max(12rem, min(calc(70 * var(--image-gallery-vh, 1vh)), 64rem, calc(100 * var(--image-gallery-vh, 1vh) - 11rem)));
+  }
+}
+
+/* Task edit form: images in the text show as thumbnails too; a selected image gets an outline. */
+.task-content-editor .ProseMirror img {
+  display: block;
+  width: auto;
+  max-width: min(100%, 14rem);
+  max-height: 10rem;
+  object-fit: contain;
+  margin: 0.25rem 0;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+}
+
+.task-content-editor .ProseMirror img.ProseMirror-selectednode {
+  box-shadow: 0 0 0 2px var(--app-primary);
+}
+
+/*
+ * Text and button colours for documents. They change the app's variables, and the ones for
+ * Mantine's "teal", which is its primary colour. Backgrounds and borders are the same as in the
+ * rest of the app. See `useDocsTheme`.
+ */
+.docs-theme,
+[data-area="docs"] [data-portal] {
+  /* With its own fallbacks: some languages are not in the font. */
+  --font-display: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  --app-text: #0b1f4b;
+  --app-text-muted: #5b6b8c;
+  --app-primary: #0b4dff;
+  --app-primary-hover: #083fd6;
+  --app-primary-soft: #e8f0ff;
+  --mantine-radius-default: 0.5rem;
+  --mantine-color-text: var(--app-text);
+  --mantine-color-dimmed: var(--app-text-muted);
+  --mantine-color-anchor: var(--app-primary);
+  --mantine-color-teal-0: #f1f5ff;
+  --mantine-color-teal-1: #dfe9ff;
+  --mantine-color-teal-2: #bdd2ff;
+  --mantine-color-teal-3: #94b6ff;
+  --mantine-color-teal-4: #6694ff;
+  --mantine-color-teal-5: #3b73ff;
+  --mantine-color-teal-6: #0b4dff;
+  --mantine-color-teal-7: #083fd6;
+  --mantine-color-teal-8: #0833a8;
+  --mantine-color-teal-9: #0a2a80;
+  --mantine-color-teal-text: #0b4dff;
+  --mantine-color-teal-filled: #0b4dff;
+  --mantine-color-teal-filled-hover: #083fd6;
+  --mantine-color-teal-light: #e8f0ff;
+  --mantine-color-teal-light-hover: #d9e6ff;
+  --mantine-color-teal-light-color: #0b4dff;
+  --mantine-color-teal-outline: #0b4dff;
+  --mantine-color-teal-outline-hover: #f1f5ff;
+  --mantine-primary-color-0: var(--mantine-color-teal-0);
+  --mantine-primary-color-1: var(--mantine-color-teal-1);
+  --mantine-primary-color-2: var(--mantine-color-teal-2);
+  --mantine-primary-color-3: var(--mantine-color-teal-3);
+  --mantine-primary-color-4: var(--mantine-color-teal-4);
+  --mantine-primary-color-5: var(--mantine-color-teal-5);
+  --mantine-primary-color-6: var(--mantine-color-teal-6);
+  --mantine-primary-color-7: var(--mantine-color-teal-7);
+  --mantine-primary-color-8: var(--mantine-color-teal-8);
+  --mantine-primary-color-9: var(--mantine-color-teal-9);
+  --mantine-primary-color-filled: var(--mantine-color-teal-filled);
+  --mantine-primary-color-filled-hover: var(--mantine-color-teal-filled-hover);
+  --mantine-primary-color-light: var(--mantine-color-teal-light);
+  --mantine-primary-color-light-hover: var(--mantine-color-teal-light-hover);
+  --mantine-primary-color-light-color: var(--mantine-color-teal-light-color);
+  color: var(--app-text);
+}
+
+[data-mantine-color-scheme="dark"] .docs-theme,
+[data-mantine-color-scheme="dark"][data-area="docs"] [data-portal] {
+  --app-text: #e9effc;
+  --app-text-muted: #9dabca;
+  --app-primary: #82a9ff;
+  --app-primary-hover: #a3c0ff;
+  --app-primary-soft: #1a2f5e;
+  --mantine-color-teal-text: #82a9ff;
+  --mantine-color-teal-filled: #2360ff;
+  --mantine-color-teal-filled-hover: #3b73ff;
+  --mantine-color-teal-light: #1a2f5e;
+  --mantine-color-teal-light-hover: #21396f;
+  --mantine-color-teal-light-color: #a3c0ff;
+  --mantine-color-teal-outline: #82a9ff;
+  --mantine-color-teal-outline-hover: #1a2845;
+}
+
+.docs-theme .font-display {
+  font-weight: 700;
+}
+
+/* The icons of sections and headings. `icons.ts` has their names. */
+[data-icon="info"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 8h.01'/%3E%3C/svg%3E");
+}
+
+[data-icon="tip"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 17h6M10 21h4M8.5 14a6 6 0 1 1 7 0c-.6.6-.8 1.7-.8 3H9.3c0-1.3-.2-2.4-.8-3Z'/%3E%3C/svg%3E");
+}
+
+[data-icon="warning"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4 2.5 20h19ZM12 10v4M12 17h.01'/%3E%3C/svg%3E");
+}
+
+[data-icon="success"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m8 12 3 3 5-6'/%3E%3C/svg%3E");
+}
+
+[data-icon="target"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Ccircle cx='12' cy='12' r='5'/%3E%3Ccircle cx='12' cy='12' r='1'/%3E%3C/svg%3E");
+}
+
+[data-icon="checklist"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='17' rx='2'/%3E%3Cpath d='M9 4V2.5h6V4M8.5 13l2.5 2.5 4.5-5'/%3E%3C/svg%3E");
+}
+
+[data-icon="flag"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 21V4M5 4h13l-3 4.5 3 4.5H5'/%3E%3C/svg%3E");
+}
+
+[data-icon="calendar"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='5' width='16' height='15' rx='2'/%3E%3Cpath d='M8 3v4M16 3v4M4 10h16'/%3E%3C/svg%3E");
+}
+
+[data-icon="people"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='8' r='3.5'/%3E%3Cpath d='M2.5 20a6.5 6.5 0 0 1 13 0M16 4.7a3.5 3.5 0 0 1 0 6.6M18 14.5a6.5 6.5 0 0 1 3.5 5.5'/%3E%3C/svg%3E");
+}
+
+[data-icon="star"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9Z'/%3E%3C/svg%3E");
+}
+
+[data-icon="comment"] {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H11l-5 4v-4H4Z'/%3E%3C/svg%3E");
+}
+
+.doc-mark,
+.doc-banner[data-icon]::after,
+.doc-content :is(h1, h2, h3, h4)[data-icon]::after,
+.doc-comment-count::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  background: currentColor;
+  -webkit-mask: var(--doc-icon) center / contain no-repeat;
+  mask: var(--doc-icon) center / contain no-repeat;
+}
+
+/*
+ * Documents.
+ *
+ * `.doc-shell` goes around an editor, and its buttons and menus are placed inside it. The text has
+ * some space on its left for the block buttons, and so do columns.
+ */
+.doc-page {
+  --doc-gutter: 1.9rem;
+  max-width: 80rem;
+  margin: 0 auto;
+  padding: 0.5rem 1rem 8rem;
+  font-size: 1.05rem;
+}
+
+@media (min-width: 64em) {
+  .doc-page {
+    padding-inline: 1.5rem 2.5rem;
+  }
+}
+
+.doc-page.doc-full {
+  max-width: none;
+}
+
+.doc-page.doc-font-serif {
+  --doc-font: Georgia, "Times New Roman", "Songti SC", "SimSun", serif;
+}
+
+.doc-page.doc-font-mono {
+  --doc-font: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+}
+
+.doc-page.doc-size-small {
+  font-size: 0.92rem;
+}
+
+.doc-page.doc-size-large {
+  font-size: 1.25rem;
+}
+
+/* The document, people, save status and buttons, always in view. */
+.doc-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+
+@media (max-width: 40em) {
+  .doc-bar {
+    gap: 0.4rem;
+    padding: 0.4rem 0.75rem;
+  }
+
+  /* Only the icons of the buttons, so they fit on one line. */
+  .doc-bar-button {
+    padding-inline: 0.65rem;
+  }
+
+  .doc-bar-button .mantine-Button-section {
+    margin-inline-end: 0;
+  }
+
+  .doc-bar-button .mantine-Button-label {
+    display: none;
+  }
+}
+
+.doc-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 2.25rem;
+  padding: 0 0.5rem;
+  border-radius: 0.5rem;
+  color: var(--app-text-muted);
+}
+
+.doc-switch:hover {
+  background: var(--app-surface-muted);
+}
+
+.doc-switch[aria-checked="true"] {
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
+}
+
+.doc-switch-track {
+  position: relative;
+  width: 2rem;
+  height: 1.15rem;
+  border-radius: 999px;
+  background: #8494b3;
+  transition: background 120ms ease;
+}
+
+.doc-switch-track::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 120ms ease;
+}
+
+.doc-switch[aria-checked="true"] .doc-switch-track {
+  background: var(--mantine-primary-color-filled);
+}
+
+.doc-switch[aria-checked="true"] .doc-switch-track::after {
+  transform: translateX(0.85rem);
+}
+
+/* A document in the list on the left. */
+.doc-row.is-open {
+  background: var(--app-primary-soft);
+  box-shadow: inset 3px 0 0 var(--app-primary);
+}
+
+/* The list of all documents */
+.doc-table-frame {
+  margin-top: 1.25rem;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 0.75rem;
+  background: var(--app-surface);
+}
+
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+
+.doc-table :is(th, td) {
+  padding: 0.8rem 1rem;
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+}
+
+.doc-table thead {
+  background: var(--app-surface-muted);
+}
+
+.doc-table thead th {
+  padding-block: 0.65rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--app-text-muted);
+}
+
+.doc-table tbody tr {
+  border-top: 1px solid var(--app-border);
+}
+
+.doc-table tbody tr:hover {
+  background: var(--app-surface-muted);
+}
+
+.doc-table .doc-table-extra {
+  width: 20%;
+}
+
+.doc-table .doc-table-menu {
+  width: 3.5rem;
+  padding-block: 0.55rem;
+}
+
+.doc-table-note {
+  display: block;
+  margin-top: 0.15rem;
+  overflow-wrap: anywhere;
+  font-size: 0.8rem;
+  color: var(--app-text-muted);
+}
+
+.doc-table-note.line-clamp-2 {
+  display: -webkit-box;
+}
+
+.doc-table .doc-table-short {
+  display: none;
+}
+
+/* Too narrow for the columns, so their text goes below the title. */
+@media (max-width: 48em) {
+  .doc-table .doc-table-extra {
+    display: none;
+  }
+
+  .doc-table .doc-table-short {
+    display: block;
+  }
+}
+
+/* Version history */
+.doc-versions {
+  margin: 0 -1rem;
+  padding: 0;
+  border-bottom: 1px solid var(--app-border);
+  list-style: none;
+}
+
+.doc-version {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.8rem 1rem;
+  border-top: 1px solid var(--app-border);
+  text-align: left;
+  color: var(--app-text);
+}
+
+.doc-version:hover {
+  background: var(--app-surface-muted);
+}
+
+.doc-version[aria-pressed="true"] {
+  background: var(--app-primary-soft);
+}
+
+.doc-pill {
+  flex: none;
+  padding: 0.1rem 0.55rem;
+  border-radius: 999px;
+  background: var(--mantine-primary-color-filled);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #fff;
+}
+
+.doc-pill.is-current {
+  background: #d8f5e1;
+  color: #0c6b33;
+}
+
+[data-mantine-color-scheme="dark"] .doc-pill.is-current {
+  background: #143d27;
+  color: #8ce0ab;
+}
+
+.doc-version-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 0 0 1.25rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.6rem;
+  background: var(--app-primary-soft);
+  font-size: 0.95rem;
+  color: var(--app-text);
+}
+
+.doc-version-notice svg {
+  margin-top: 0.1rem;
+  color: var(--app-primary);
+}
+
+/* Nothing here can be edited, so there is no need for space on the left. */
+.doc-page.doc-old-version {
+  --doc-gutter: 0.25rem;
+  padding-top: 1.25rem;
+}
+
+.doc-section-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  max-width: 100%;
+  padding: 0.2rem 0.6rem;
+  border-radius: 0.4rem;
+  background: var(--app-primary-soft);
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--app-primary);
+}
+
+.doc-section-chip:hover {
+  text-decoration: underline;
+}
+
+.doc-focus {
+  position: fixed;
+  inset: 0;
+  /* Over the rest of the app, but under dialogs and menus. */
+  z-index: 150;
+  background: var(--app-bg);
+}
+
+/* Comments and details. Beside the page or, on small screens, over the bottom of it. */
+.doc-panel {
+  width: 22rem;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 0.75rem 1rem 2rem;
+  border-left: 1px solid var(--app-border);
+  background: var(--app-surface);
+}
+
+@media (max-width: 64em) {
+  .doc-panel {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 160;
+    width: auto;
+    max-height: 48vh;
+    border-top: 1px solid var(--app-border);
+    border-left: 0;
+    border-radius: 1rem 1rem 0 0;
+    box-shadow: var(--app-shadow);
+  }
+}
+
+.doc-panel-heading {
+  margin: 0 0 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--app-text-muted);
+}
+
+/* Page head */
+.doc-head {
+  margin-bottom: 1.25rem;
+}
+
+.doc-head-text {
+  padding-left: var(--doc-gutter);
+}
+
+.doc-cover {
+  display: block;
+  width: 100%;
+  height: 11rem;
+  margin-bottom: 1rem;
+  border-radius: 0.9rem;
+  object-fit: cover;
+}
+
+.doc-icon {
+  display: block;
+  font-size: 3rem;
+  line-height: 1.2;
+}
+
+.doc-title {
+  margin: 0;
+  padding: 0;
+  font-family: var(--doc-font, var(--font-display), ui-serif, Georgia, serif);
+  font-size: 2.2rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  color: var(--app-text);
+  overflow-wrap: anywhere;
+}
+
+.doc-subtitle {
+  margin: 0.15rem 0 0;
+  padding: 0;
+  font-family: var(--doc-font, inherit);
+  font-size: 1.15rem;
+  line-height: 1.5;
+  color: var(--app-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.doc-subpages {
+  margin: 2.5rem 0 0 var(--doc-gutter);
+}
+
+/* The text */
+.doc-shell {
+  position: relative;
+}
+
+.doc-content .ProseMirror {
+  min-height: 12rem;
+  padding: 0.25rem 0 0.25rem var(--doc-gutter);
+  font-family: var(--doc-font, inherit);
+  line-height: 1.65;
+  color: var(--app-text);
+  outline: none;
+  overflow-wrap: anywhere;
+  white-space: break-spaces;
+}
+
+.doc-content .ProseMirror:focus-visible {
+  outline: none;
+}
+
+.doc-content .ProseMirror[contenteditable="false"]:focus-visible {
+  border-radius: 0.5rem;
+  box-shadow: 0 0 0 2px var(--app-primary);
+}
+
+.doc-content .ProseMirror > * + *,
+.doc-content .doc-column-content > * + *,
+.doc-content .doc-toggle-content > * + *,
+.doc-content .doc-banner > * + * {
+  margin-top: 0.55em;
+}
+
+.doc-content :is(p, h1, h2, h3, h4, ul, ol) {
+  margin-bottom: 0;
+}
+
+.doc-content :is(p, h1, h2, h3, h4):first-child,
+.doc-content li > * {
+  margin-top: 0;
+}
+
+.doc-content p.is-empty::before,
+.doc-content :is(h1, h2, h3, h4).is-empty::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--app-text-muted);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.doc-content .ProseMirror[contenteditable="false"] .is-empty::before {
+  content: none;
+}
+
+.doc-content .ProseMirror-selectednode {
+  border-radius: 0.4rem;
+  background-color: color-mix(in srgb, var(--app-primary) 14%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--app-primary) 55%, transparent);
+}
+
+.doc-content .ProseMirror-gapcursor {
+  position: relative;
+  display: none;
+  pointer-events: none;
+}
+
+.doc-content .ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+
+.doc-content .ProseMirror-gapcursor::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  width: 1.5rem;
+  border-top: 2px solid var(--app-text);
+}
+
+.doc-content .doc-hidden {
+  display: none !important;
+}
+
+.doc-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+.doc-content .ProseMirror > .doc-heading:not(:first-child) {
+  margin-top: 1.3em;
+}
+
+.doc-content :is(h1, h2, h3, h4) {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-family: var(--doc-font, var(--font-display), ui-serif, Georgia, serif);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.doc-content :is(h1, h2, h3, h4)[data-icon] {
+  position: relative;
+  padding-left: 1.5em;
+}
+
+.doc-content :is(h1, h2, h3, h4)[data-icon]::after {
+  position: absolute;
+  top: 0.12em;
+  left: 0;
+  width: 1.05em;
+  height: 1.05em;
+  background: var(--app-primary);
+}
+
+.doc-content h1 {
+  font-size: 1.75em;
+}
+
+.doc-content h2 {
+  font-size: 1.45em;
+}
+
+.doc-content h3 {
+  font-size: 1.22em;
+}
+
+.doc-content h4 {
+  font-size: 1.05em;
+}
+
+.doc-collapse {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.35rem;
+  font-size: 1.15rem;
+  line-height: 1;
+  color: var(--app-text-muted);
+  transform: rotate(90deg);
+  transition: transform 120ms ease;
+}
+
+.is-collapsed > .doc-collapse {
+  transform: none;
+}
+
+.doc-collapse:hover {
+  background: var(--app-surface-muted);
+}
+
+/* With a mouse, an open heading's button only shows when it is needed. */
+@media (hover: hover) {
+  .doc-heading:not(.is-collapsed, :hover) > .doc-collapse:not(:focus-visible) {
+    opacity: 0;
+  }
+}
+
+.doc-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.doc-toggle-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-toggle.is-collapsed > .doc-toggle-content > :not(:first-child) {
+  display: none;
+}
+
+.doc-content ul:not([data-type="taskList"], .doc-toc) {
+  padding-left: 1.5rem;
+  list-style: disc;
+}
+
+.doc-content ol {
+  padding-left: 1.6rem;
+  list-style: decimal;
+}
+
+.doc-content ol ol {
+  list-style: lower-alpha;
+}
+
+.doc-content ul[data-type="taskList"],
+.doc-content ul.doc-toc {
+  padding-left: 0;
+  list-style: none;
+}
+
+.doc-content li {
+  margin: 0.2em 0;
+}
+
+.doc-content ul[data-type="taskList"] > li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.doc-content ul[data-type="taskList"] > li > label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 1.65em;
+  user-select: none;
+}
+
+.doc-content ul[data-type="taskList"] > li > label input {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0;
+  accent-color: var(--app-primary);
+}
+
+.doc-content ul[data-type="taskList"] > li > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.doc-content ul[data-type="taskList"] > li[data-checked="true"] > div > p {
+  color: var(--app-text-muted);
+  text-decoration: line-through;
+}
+
+.doc-content a[href]:not([class]),
+.doc-content a[target] {
+  color: var(--app-primary);
+  text-decoration: underline;
+}
+
+.doc-content code {
+  padding: 0.1em 0.35em;
+  border-radius: 0.3rem;
+  background: var(--app-surface-muted);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+.doc-content pre {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.6rem;
+  background: var(--app-surface-muted);
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.doc-content pre code {
+  padding: 0;
+  background: none;
+}
+
+.doc-content blockquote {
+  margin: 0;
+  padding: 0.1rem 0 0.1rem 1rem;
+  border-left: 3px solid var(--app-primary);
+}
+
+.doc-content .doc-pull-quote {
+  padding: 1rem 1.5rem;
+  border: 0;
+  font-family: var(--doc-font, var(--font-display), ui-serif, Georgia, serif);
+  font-size: 1.4em;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.doc-banner {
+  position: relative;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.75rem;
+  background: var(--app-surface);
+}
+
+.doc-banner[style*="--doc-color"] {
+  border-color: var(--doc-color);
+}
+
+/* Older browsers would show no colour at all: a rule with a variable has no fallback. */
+@supports (color: color-mix(in srgb, red, blue)) {
+  .doc-banner[style*="--doc-color"] {
+    border-color: color-mix(in srgb, var(--doc-color) 50%, transparent);
+    background: color-mix(in srgb, var(--doc-color) 8%, transparent);
+  }
+}
+
+.doc-banner[data-icon] {
+  padding-left: 3rem;
+}
+
+.doc-banner[data-icon]::after {
+  position: absolute;
+  top: 1.1rem;
+  left: 1.1rem;
+  width: 1.3rem;
+  height: 1.3rem;
+  background: var(--doc-color, var(--app-primary));
+}
+
+/* Sections next to each other are equally high. */
+.doc-columns[data-align="top"] .doc-column-content {
+  flex: 1;
+}
+
+.doc-column-content > .doc-banner:only-child {
+  height: 100%;
+}
+
+/* How many comments a section has. After its text, so it does not change the text's layout. */
+.doc-content .doc-comment-count {
+  --doc-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H11l-5 4v-4H4Z'/%3E%3C/svg%3E");
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  background: var(--app-surface);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.8rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--app-primary);
+  user-select: none;
+}
+
+.doc-content .doc-comment-count:hover {
+  border-color: var(--app-primary);
+}
+
+.doc-comment-count::before {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.doc-badge::before {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.5em;
+  margin-right: 0.45em;
+  border-radius: 50%;
+  background: var(--doc-color, #868e96);
+  vertical-align: 0.1em;
+}
+
+.doc-badge {
+  padding: 0.15em 0.7em;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--doc-color, #868e96) 16%, transparent);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.doc-content hr {
+  height: 1px;
+  margin: 1.2em 0;
+  border: 0;
+  background: var(--app-border);
+}
+
+.doc-content hr.ProseMirror-selectednode {
+  background-color: var(--app-primary);
+}
+
+.doc-content .ProseMirror img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.5rem;
+}
+
+.doc-synced {
+  border: 1px dashed color-mix(in srgb, var(--app-primary) 60%, transparent);
+  border-radius: 0.6rem;
+}
+
+.doc-synced.is-selected {
+  outline: 2px solid var(--app-primary);
+}
+
+.doc-synced-label {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 0.6rem 0.6rem 0 0;
+  background: var(--app-primary-soft);
+  font-size: 0.75rem;
+  color: var(--app-text-muted);
+}
+
+.doc-synced .ProseMirror {
+  min-height: 2.5rem;
+  padding-right: 0.75rem;
+}
+
+/* Layout columns */
+.doc-columns {
+  display: flex;
+  align-items: stretch;
+}
+
+.doc-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0.5rem 0.75rem 0.5rem var(--doc-gutter, 1.9rem);
+  border: 1px dashed transparent;
+  border-radius: 0.5rem;
+}
+
+/* Where the columns are, while working on them. */
+.ProseMirror-focused .doc-columns > .doc-column,
+.doc-shell:hover .ProseMirror[contenteditable="true"] .doc-columns > .doc-column {
+  border-color: var(--app-border);
+}
+
+.doc-columns[data-align="center"] > .doc-column {
+  justify-content: center;
+}
+
+.doc-columns[data-align="bottom"] > .doc-column {
+  justify-content: flex-end;
+}
+
+.doc-column-edge {
+  position: absolute;
+  inset: 0 auto 0 -7px;
+  z-index: 2;
+  width: 13px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.doc-column-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0 5px;
+  border-radius: 2px;
+}
+
+.doc-column-edge:hover::after,
+.doc-column-edge.is-dragging::after {
+  background: var(--app-primary);
+}
+
+.doc-column:first-child > .doc-column-edge,
+.ProseMirror[contenteditable="false"] .doc-column-edge {
+  display: none;
+}
+
+/* Too narrow for columns, so they go below each other. */
+@media (max-width: 40em) {
+  .doc-columns {
+    flex-direction: column;
+  }
+
+  .doc-columns > .doc-column {
+    flex: none !important;
+  }
+
+  .doc-column-edge {
+    display: none;
+  }
+}
+
+/* Tables scroll sideways instead of widening the page. */
+.doc-content .tableWrapper {
+  overflow-x: auto;
+  padding-top: 2px;
+}
+
+.doc-content table {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+/* The outer border. It covers the outer borders of the cells, which cannot follow the corners. */
+.doc-content table::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--app-border);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.doc-content th,
+.doc-content td {
+  position: relative;
+  padding: 0.55rem 0.8rem;
+  border: solid var(--app-border);
+  border-width: 0 1px 1px 0;
+  text-align: left;
+  vertical-align: top;
+}
+
+.doc-content th {
+  background-color: var(--app-surface-muted);
+  font-weight: 600;
+}
+
+.doc-content .selectedCell::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--app-primary) 18%, transparent);
+  pointer-events: none;
+}
+
+.doc-content .column-resize-handle {
+  position: absolute;
+  inset: 0 -2px 0 auto;
+  z-index: 2;
+  width: 4px;
+  background: var(--app-primary);
+  pointer-events: none;
+}
+
+.doc-content .resize-cursor {
+  cursor: col-resize;
+}
+
+/* Comments and other people */
+.doc-passage {
+  border-bottom: 2px solid #e0a800;
+  background: rgba(250, 204, 21, 0.22);
+  cursor: pointer;
+}
+
+.doc-passage.is-active {
+  background: rgba(250, 204, 21, 0.5);
+}
+
+.collaboration-cursor__caret {
+  position: relative;
+  margin: 0 -1px;
+  border-right: 1px solid;
+  border-left: 1px solid;
+  word-break: normal;
+  pointer-events: none;
+}
+
+.collaboration-cursor__label {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  z-index: 3;
+  padding: 0.05rem 0.4rem;
+  border-radius: 0.3rem 0.3rem 0.3rem 0;
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 0.7rem;
+  font-weight: 600;
+  font-style: normal;
+  line-height: 1.5;
+  color: #fff;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* Controls next to the text */
+.doc-handle {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--app-border);
+  border-radius: 0.4rem;
+  background: var(--app-surface);
+  font-size: 0.8rem;
+  line-height: 1;
+  color: var(--app-text-muted);
+}
+
+.doc-handle:hover,
+.doc-handle[aria-expanded="true"] {
+  border-color: var(--app-primary);
+  color: var(--app-primary);
+}
+
+.doc-handle[draggable="true"] {
+  cursor: grab;
+}
+
+/* Easier to touch, without covering more of the text. */
+@media (pointer: coarse) {
+  .doc-handle::before {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+}
+
+.doc-floating {
+  position: absolute;
+  z-index: 20;
+  border: 1px solid var(--app-border);
+  border-radius: 0.6rem;
+  background: var(--app-surface-elevated);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+}
+
+.doc-slash {
+  overflow: hidden;
+  color: var(--app-text);
+}
+
+.doc-slash-main {
+  display: flex;
+}
+
+.doc-slash-list {
+  flex: none;
+  max-height: 21rem;
+  overflow-y: auto;
+  padding: 0.35rem;
+}
+
+.doc-slash-preview {
+  flex: 1;
+  min-width: 0;
+  max-height: 21rem;
+  overflow: hidden;
+  padding: 1rem;
+  border-left: 1px solid var(--app-border);
+}
+
+.doc-slash-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0;
+  padding: 0.5rem 0.9rem;
+  border-top: 1px solid var(--app-border);
+  background: var(--app-surface-muted);
+  font-size: 0.78rem;
+  color: var(--app-text-muted);
+}
+
+.doc-slash-keys kbd {
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.3rem;
+  background: var(--app-surface);
+  font-family: inherit;
+  font-size: 0.75rem;
+  color: var(--app-text);
+}
+
+/* A small picture of a block */
+.doc-preview {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 9.5rem;
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.6rem;
+  background: var(--app-surface-muted);
+}
+
+.doc-preview-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.doc-preview-lines > span {
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--app-text-muted);
+  opacity: 0.4;
+}
+
+.doc-preview-section {
+  display: block;
+}
+
+.doc-preview-section strong {
+  display: block;
+  margin-bottom: 0.6rem;
+}
+
+.doc-preview-list,
+.doc-preview-center {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.doc-preview-center .doc-preview-lines,
+.doc-preview-center {
+  align-items: center;
+}
+
+.doc-preview-center .doc-preview-lines {
+  align-self: stretch;
+}
+
+.doc-preview-list > span {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.doc-preview-box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 0.95rem;
+  height: 0.95rem;
+  border: 1.5px solid var(--app-text-muted);
+  border-radius: 0.2rem;
+}
+
+.doc-preview-box.is-checked {
+  border-color: var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-filled);
+  color: #fff;
+}
+
+.doc-preview-quote,
+.doc-preview-code {
+  display: flex;
+  gap: 0.6rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--app-primary);
+}
+
+.doc-preview-code {
+  padding: 0.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  background: var(--app-surface);
+}
+
+.doc-preview-columns,
+.doc-preview-table {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 0.4rem;
+}
+
+.doc-preview-columns > span {
+  padding: 0.6rem 0.4rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.4rem;
+  background: var(--app-surface);
+}
+
+.doc-preview-table {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-flow: row;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  background: var(--app-border);
+}
+
+.doc-preview-table > span {
+  padding: 0.6rem 0.5rem;
+  background: var(--app-surface);
+}
+
+.doc-preview-table > span:nth-child(-n + 3) {
+  background: var(--app-surface-muted);
+}
+
+.doc-preview-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 6rem;
+  border-radius: 0.5rem;
+  background: var(--app-surface-muted);
+  color: var(--app-text-muted);
+}
+
+.doc-preview-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: 0.5rem;
+  background: var(--app-surface);
+}
+
+.doc-preview-button {
+  align-self: center;
+  padding: 0.45rem 1.1rem;
+  border-radius: 0.5rem;
+  background: var(--mantine-primary-color-filled);
+  font-weight: 600;
+  color: #fff;
+}
+
+.doc-preview-synced {
+  display: flex;
+  padding: 0.75rem;
+  border: 1.5px dashed var(--app-primary);
+  border-radius: 0.5rem;
+}
+
+.doc-slash-group {
+  margin: 0;
+  padding: 0.45rem 0.6rem 0.2rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--app-text-muted);
+}
+
+.doc-slash-item {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.4rem;
+  font-size: 0.9rem;
+  text-align: left;
+  color: var(--app-text);
+}
+
+.doc-slash-item > :is(svg, .doc-mark) {
+  flex: none;
+  color: var(--app-text-muted);
+}
+
+.doc-slash-item[aria-selected="true"] {
+  background: var(--app-primary-soft);
+}
+
+.doc-slash-item[aria-selected="true"],
+.doc-slash-item[aria-selected="true"] > :is(svg, .doc-mark) {
+  color: var(--app-primary);
+}
+
+.doc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1px;
+  width: max-content;
+  max-width: min(44rem, calc(100vw - 16px));
+  padding: 0.25rem;
+}
+
+.doc-toolbar-button {
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border-radius: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--app-text);
+}
+
+.doc-toolbar-button:hover {
+  background: var(--app-surface-muted);
+}
+
+.doc-toolbar-button[aria-pressed="true"],
+.doc-toolbar-button[aria-expanded="true"] {
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
+}
+
+.doc-toolbar-divider {
+  width: 1px;
+  height: 1.25rem;
+  margin: 0 0.25rem;
+  background: var(--app-border);
+}
+
+/* Holds a page or document while it is being printed. It must have a size, but not be seen. */
+.doc-print-frame {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 800px;
+  height: 600px;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Calendar: the change-date button on a task chip shows on hover or focus where the device can
+   hover; on touch screens it stays visible so it can be tapped. */
+@media (hover: hover) {
+  .calendar-chip-action {
+    opacity: 0;
+  }
+
+  .calendar-chip:hover .calendar-chip-action,
+  .calendar-chip:focus-within .calendar-chip-action {
+    opacity: 1;
+  }
+}

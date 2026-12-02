@@ -1,3 +1,5 @@
+import { dateLocale, t } from "@/i18n";
+
 export type DateRangeMode = "year" | "month" | "week" | "day" | "custom" | "all";
 export type DateField = "due_date" | "created_at";
 export type DateRangeValue = [string | null, string | null];
@@ -84,6 +86,28 @@ export function rangeForMode(
   }
 }
 
+/** The previous or next period for the date stepper. Custom and all-time ranges have no step. */
+export function shiftRange(
+  mode: DateRangeMode,
+  range: DateRangeValue,
+  direction: -1 | 1,
+): DateRangeValue | null {
+  if (!range[0]) return null;
+  const start = parseISODate(range[0]);
+  switch (mode) {
+    case "year":
+      return yearRange(start.getFullYear() + direction);
+    case "month":
+      return monthRange(toISODate(new Date(start.getFullYear(), start.getMonth() + direction, 1)));
+    case "week":
+      return weekRange(toISODate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + 7 * direction)));
+    case "day":
+      return dayRange(toISODate(new Date(start.getFullYear(), start.getMonth(), start.getDate() + direction)));
+    default:
+      return null;
+  }
+}
+
 export function migrateDateRangeMode(value: unknown): DateRangeMode {
   switch (value) {
     case "year":
@@ -108,9 +132,8 @@ export function migrateDateRangeMode(value: unknown): DateRangeMode {
 }
 
 export const DEFAULT_FILTERS = {
-  priority: "" as const,
   query: "",
-  categoryId: "",
+  categoryIds: [] as string[],
   dateField: "due_date" as DateField,
   rangeMode: "month" as DateRangeMode,
 };
@@ -141,7 +164,7 @@ export function formatYearLabel(iso: string): string {
 }
 
 export function formatMonthLabel(iso: string): string {
-  return parseISODate(iso).toLocaleDateString("en-US", {
+  return parseISODate(iso).toLocaleDateString(dateLocale(), {
     month: "long",
     year: "numeric",
   });
@@ -150,10 +173,15 @@ export function formatMonthLabel(iso: string): string {
 export function formatWeekRangeLabel(start: string, end: string): string {
   const startDate = parseISODate(start);
   const endDate = parseISODate(end);
-  const startPart = startDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  const endPart = endDate.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const startPart = startDate.toLocaleDateString(dateLocale(), { month: "short", day: "numeric" });
+  const endPart = endDate.toLocaleDateString(dateLocale(), { month: "short", day: "numeric" });
   if (startDate.getFullYear() === endDate.getFullYear()) {
-    return `${startPart} – ${endPart}, ${endDate.getFullYear()}`;
+    return t("filters.weekRange", { start: startPart, end: endPart, year: endDate.getFullYear() });
   }
-  return `${startPart}, ${startDate.getFullYear()} – ${endPart}, ${endDate.getFullYear()}`;
+  return t("filters.weekRangeAcrossYears", {
+    start: startPart,
+    startYear: startDate.getFullYear(),
+    end: endPart,
+    endYear: endDate.getFullYear(),
+  });
 }

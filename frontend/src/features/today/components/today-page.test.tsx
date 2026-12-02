@@ -2,46 +2,47 @@ import { MantineProvider } from "@mantine/core";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createElement, type ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TodayResponse } from "../types";
 import { TodayPage } from "./today-page";
 
-const { todayQuery, occurrenceMutate, loadNote } = vi.hoisted(() => ({
-  todayQuery: {
-    isLoading: false,
-    isError: false,
-    data: null as TodayResponse | null,
-    refetch: vi.fn(),
-  },
-  occurrenceMutate: vi.fn(),
-  loadNote: vi.fn(),
-}));
+const todayQuery = {
+  isLoading: false,
+  isError: false,
+  data: null as TodayResponse | null,
+  refetch: jest.fn(),
+};
+const occurrenceMutate = jest.fn();
+const loadNote = jest.fn();
 
-vi.mock("next/link", () => ({
+jest.mock("@/components/link", () => ({
+  __esModule: true,
   default: ({ href, children }: { href: string; children: ReactNode }) =>
     createElement("a", { href }, children),
 }));
 
-vi.mock("@/lib/dates", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/dates")>();
+const mockPush = jest.fn();
+jest.mock("@/lib/navigation", () => ({ useRouter: () => ({ push: mockPush }) }));
+
+jest.mock("@/lib/dates", () => {
+  const actual = jest.requireActual<typeof import("@/lib/dates")>("@/lib/dates");
   return {
     ...actual,
     todayISO: () => "2026-08-20",
   };
 });
 
-vi.mock("@/features/auth/components/auth-provider", () => ({
+jest.mock("@/features/auth/components/auth-provider", () => ({
   useAuth: () => ({
-    user: { display_name: "Ada", email: "ada@example.com" },
+    user: { display_name: "Ada", login_id: "ada" },
     isLoading: false,
-    login: vi.fn(),
-    register: vi.fn(),
-    logout: vi.fn(),
+    login: jest.fn(),
+    register: jest.fn(),
+    logout: jest.fn(),
   }),
 }));
 
-vi.mock("@/features/schedule/hooks/use-schedule-occurrence", () => ({
+jest.mock("@/features/schedule/hooks/use-schedule-occurrence", () => ({
   useScheduleOccurrence: () => ({
     mutate: occurrenceMutate,
     isPending: false,
@@ -50,16 +51,16 @@ vi.mock("@/features/schedule/hooks/use-schedule-occurrence", () => ({
   }),
 }));
 
-vi.mock("../hooks/use-today", () => ({
+jest.mock("../hooks/use-today", () => ({
   useToday: () => todayQuery,
 }));
 
-vi.mock("./today-editors", () => ({
+jest.mock("./today-editors", () => ({
   loadNote: (...args: unknown[]) => loadNote(...args),
-  TodayTaskDrawer: ({ taskId }: { taskId: string | null }) =>
-    taskId ? createElement("div", null, `Task drawer ${taskId}`) : null,
-  TodayNoteDrawer: ({ note }: { note: { title: string } | null }) =>
-    note ? createElement("div", null, `Note drawer ${note.title}`) : null,
+  TodayTaskModal: ({ taskId }: { taskId: string | null }) =>
+    taskId ? createElement("div", null, `Task modal ${taskId}`) : null,
+  TodayNoteModal: ({ note }: { note: { title: string } | null }) =>
+    note ? createElement("div", null, `Note modal ${note.title}`) : null,
   TodayScheduleEditor: ({ entry }: { entry: { title: string } | null }) =>
     entry ? createElement("div", null, `Schedule editor ${entry.title}`) : null,
 }));
@@ -186,11 +187,12 @@ describe("Today page", () => {
 
   it("renders a summary strip and four dashboard panels", () => {
     wrap(createElement(TodayPage));
-    expect(screen.getByRole("heading", { name: "Today" })).toBeInTheDocument();
+    const [header] = screen.getAllByRole("banner");
+    expect(within(header).getByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
     expect(screen.getByText("Your tasks, schedule, and pinned notes for today.")).toBeInTheDocument();
     expect(screen.getAllByText("Thursday, August 20, 2026").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/Good (morning|afternoon|evening), Ada/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Today summary")).toBeInTheDocument();
+    expect(screen.queryByText(/Good (morning|afternoon|evening)/)).not.toBeInTheDocument();
+    expect(within(header).getByLabelText("Today summary")).toBeInTheDocument();
     expect(screen.getByText("Tasks")).toBeInTheDocument();
     expect(screen.getByText("Schedule")).toBeInTheDocument();
     expect(screen.getByText("1 / 2")).toBeInTheDocument();
@@ -210,8 +212,8 @@ describe("Today page", () => {
     expect(screen.getByText("Grocery list")).toBeInTheDocument();
     expect(screen.getByText("View all notes")).toBeInTheDocument();
     const grid = screen.getByLabelText("Today dashboard");
-    expect(grid.className).toContain("grid-cols-1");
-    expect(grid.className).toContain("md:grid-cols-2");
+    expect(grid.className).toContain("md:grid-rows-2");
+    expect(grid.className).toContain("md:h-full");
   });
 
   it("keeps completed tasks visible and dimmed", () => {
@@ -251,18 +253,18 @@ describe("Today page", () => {
     });
   });
 
-  it("opens the task detail drawer", async () => {
+  it("opens the task detail modal", async () => {
     const user = userEvent.setup();
     wrap(createElement(TodayPage));
     await user.click(screen.getByRole("button", { name: /Write brief/ }));
-    expect(screen.getByText("Task drawer task-open")).toBeInTheDocument();
+    expect(screen.getByText("Task modal task-open")).toBeInTheDocument();
   });
 
-  it("opens the note drawer", async () => {
+  it("opens the note modal", async () => {
     const user = userEvent.setup();
     wrap(createElement(TodayPage));
     await user.click(screen.getByRole("button", { name: /Grocery list/ }));
-    expect(await screen.findByText("Note drawer Grocery list")).toBeInTheDocument();
+    expect(await screen.findByText("Note modal Grocery list")).toBeInTheDocument();
     expect(loadNote).toHaveBeenCalledWith("note-1");
   });
 
@@ -294,8 +296,32 @@ describe("Today page", () => {
   it("uses theme tokens and a mobile-first layout", () => {
     const { container } = wrap(createElement(TodayPage));
     expect(container.innerHTML).toContain("bg-[var(--app-bg)]");
-    expect(screen.getByLabelText("Today dashboard").className).toContain("grid-cols-1");
+    expect(screen.getByLabelText("Today dashboard").className).toContain("md:grid-cols-2");
     expect(screen.getByLabelText("Pinned notes").innerHTML).not.toContain("sm:grid-cols-2");
     expect(screen.getByLabelText("Today's schedule").innerHTML).toContain("dark:");
+  });
+});
+
+describe("Today panels", () => {
+  it("cap their height and scroll, without stretching the panel beside them", () => {
+    const { DashboardGrid, DashboardPanel } = jest.requireActual("@/features/shell/components/dashboard-panel");
+    render(
+      createElement(
+        DashboardGrid,
+        { label: "Grid" },
+        createElement(DashboardPanel, { key: "a", title: "A", description: "" }),
+        createElement(DashboardPanel, { key: "b", title: "B", description: "" }),
+        createElement(DashboardPanel, { key: "c", title: "C", description: "" }),
+      ),
+    );
+    const panel = screen.getByLabelText("A");
+    expect(panel.className).toContain("max-h-");
+    expect(panel.className).not.toContain("h-full");
+    // Two independent columns (A, C | B) that keep the A, B, C order when stacked on phones.
+    const columns = Array.from(screen.getByLabelText("Grid").children);
+    expect(columns).toHaveLength(2);
+    expect(columns[0].textContent).toBe("AC");
+    expect(columns[1].textContent).toBe("B");
+    expect((screen.getByLabelText("B").parentElement as HTMLElement).style.order).toBe("1");
   });
 });

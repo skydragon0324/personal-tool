@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -71,7 +71,8 @@ def test_move_reorders_inside_the_same_status(client: TestClient) -> None:
     assert status == 200, body
     assert body["column_id"] == todo
     assert body["version"] == alpha["version"] + 1
-    assert _view_titles(client, "To Do")[-3:] == ["Move Bravo", "Move Charlie", "Move Alpha"]
+    # New tasks go on top, so the column started as Charlie, Bravo, Alpha.
+    assert _view_titles(client, "To Do")[:3] == ["Move Charlie", "Move Alpha", "Move Bravo"]
 
 
 def test_move_to_another_status_and_empty_status(client: TestClient) -> None:
@@ -143,17 +144,37 @@ def test_invalid_csrf_returns_403(client: TestClient) -> None:
 
 def test_another_user_cannot_move_task(db: Session) -> None:
     first = bind_client(db)
-    register_user(first, email=f"move-a-{uuid4().hex[:8]}@example.com")
+    register_user(first, login_id=f"move-a-{uuid4().hex[:8]}")
     columns = _columns(first)
     todo = columns["To Do"]["id"]
     doing = columns["In Progress"]["id"]
     task = _create_task(first, "Private Move", todo)
 
     second = bind_client(db)
-    register_user(second, email=f"move-b-{uuid4().hex[:8]}@example.com")
+    register_user(second, login_id=f"move-b-{uuid4().hex[:8]}")
     stolen = second.patch(
         f"/api/v1/tasks/{task['id']}/move",
         json={"target_column_id": doing, "expected_version": task["version"]},
     )
     assert stolen.status_code == 404
     app.dependency_overrides.clear()
+
+
+def test_reordering_inside_done_keeps_completed_at(client: TestClient) -> None:
+    columns = _columns(client)
+    todo = columns["To Do"]["id"]
+    done = columns["Done"]["id"]
+    first = _create_task(client, "Done First", todo)
+    second = _create_task(client, "Done Second", todo)
+    status, first = _move(client, first, target_column_id=done)
+    assert status == 200, first
+    status, second = _move(client, second, target_column_id=done)
+    assert status == 200, second
+    completed_at = first["completed_at"]
+    assert completed_at is not None
+
+    status, reordered = _move(client, first, target_column_id=done, after_task_id=second["id"])
+    assert status == 200, reordered
+    assert reordered["column_id"] == done
+    # Compare instants: the database session time zone decides how the timestamp is rendered.
+    assert datetime.fromisoformat(reordered["completed_at"]) == datetime.fromisoformat(completed_at)

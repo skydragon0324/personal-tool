@@ -1,8 +1,50 @@
-# Life Management
+# Task Management
 
-Personal workspace for managing tasks across separate boards such as Personal, Work, and Friends.
+A workspace for managing tasks on separate boards, such as Personal, Work and Friends. Boards can be shared with other people.
 
-**Stack:** FastAPI · Next.js 15 (App Router) · PostgreSQL · SQLAlchemy 2 · Alembic · TanStack Query · Mantine · `@dnd-kit/react`
+## Documentation
+
+| Document | What it covers |
+|---|---|
+| [User manual](USER_MANUAL.md) | How to use the app |
+| [API reference](docs/API_REFERENCE.md) and [OpenAPI schema](docs/openapi.json) | Every API endpoint, sign-in, errors and examples |
+| [Deploying on RHEL 8](docs/RHEL8_DEPLOYMENT.md) | Installing, updating, backing up and rolling back |
+| [System requirements](docs/SYSTEM_REQUIREMENTS.md) | Browsers, development computers and servers |
+| [Migration plan and results](docs/MIGRATION_PLAN.md) | The move from Next.js to Vite, the Node.js decision and the test results |
+| [Upgrade recommendations](docs/UPGRADE_RECOMMENDATIONS.md) | Known security issues and next steps |
+| [TypeScript and JavaScript](docs/TYPESCRIPT_VS_JAVASCRIPT.md) | Why the frontend uses TypeScript |
+
+## Architecture
+
+```text
+Browser --> React app (static files) --> FastAPI (/api/v1) --> PostgreSQL
+                                             `--> uploaded files
+```
+
+| Folder | What it contains |
+|---|---|
+| `frontend/` | React 18 and TypeScript, built with Vite. It also uses React Router, Mantine, TanStack Query, Tiptap and dnd-kit. |
+| `backend/` | Python, FastAPI, SQLAlchemy and Alembic |
+| `deploy/` | NGINX and systemd files for production |
+| `docs/` | Documentation |
+
+In production, NGINX sends the built frontend to the browser and passes `/api` requests to FastAPI. **Node.js only builds the frontend. It is not a production service.**
+
+In the frontend, [routes.tsx](frontend/src/app/routes.tsx) lists the pages, and [main.tsx](frontend/src/main.tsx) starts the app.
+
+## Versions
+
+| Tool | Version |
+|---|---|
+| Node.js | **Exactly 20.9.0** (see the warning below) |
+| npm | 10.1.0 or later |
+| Python | 3.11. Tested on 3.11.9. **Red Hat ended support for 3.11 on RHEL 8 in May 2026** (see [Supported versions](docs/RHEL8_DEPLOYMENT.md#2-supported-versions)). |
+| PostgreSQL | Tested on 17.11. Docker Compose uses 16, which is also recommended on RHEL 8, but was not tested during the migration. |
+| Browsers | See [System requirements](docs/SYSTEM_REQUIREMENTS.md#browsers) |
+
+> **Security warning:** Node.js 20 reached end of life on 2026-04-30, and 20.9.0 gets no security fixes. It is used because this project requires exactly that version. Use it only for development on your own computer and on isolated build machines without production secrets. Keep its development server on `localhost`. [Read the risks and alternatives](docs/MIGRATION_PLAN.md#2-nodejs-version-exactly-2090).
+
+The install stops if Node.js, npm or a package does not meet its version requirement. **Do not turn this check off** (`engine-strict` in `frontend/.npmrc`). Some packages are kept on older versions that accept 20.9.0, so do not update them all at once.
 
 This repository is set up to install **completely offline**. Every Python and JavaScript dependency is vendored in-tree, so no internet connection is needed on the machine you install it on.
 
@@ -10,49 +52,17 @@ This repository is set up to install **completely offline**. Every Python and Ja
 
 ## Contents
 
-- [Prerequisites](#prerequisites)
-- [Offline install (quick)](#offline-install-quick)
-- [Offline install (manual)](#offline-install-manual)
-- [Running the app](#running-the-app)
-- [Configuration](#configuration)
-- [How offline vendoring works](#how-offline-vendoring-works)
-- [Moving the project to another machine](#moving-the-project-to-another-machine)
-- [Troubleshooting](#troubleshooting)
-- [API reference](#api-reference)
-- [Tests](#tests)
-- [Known issues](#known-issues)
-
----
-
-## Prerequisites
-
-These must already be installed on the target machine. They are **not** vendored — only the project's own dependencies are.
-
-| Requirement | Version | Notes |
-|---|---|---|
-| Windows | 64-bit | The vendored wheels are `win_amd64` builds. |
-| Python | **3.11**, 64-bit | Must be 3.11. The wheels in `backend/packages/` are `cp311` builds and will not install on 3.12+. |
-| Node.js | **20.x** | Node 22 will probably work but is untested here. |
-| PostgreSQL | 14 or newer | Tested against 18. Must be listening on `127.0.0.1:5432`. |
-
-Verify all three before starting:
-
-```powershell
-python --version    # must print 3.11.x
-node --version      # must print v20.x
-Get-Service *postgres*   # must show Running
+```bash
+docker compose up -d
+# In backend/.env: PG_PORT=5432, PG_USER=todo, PG_PASSWORD=todo, PG_DATABASE=daily_todo
 ```
 
 > **Why Python 3.11 specifically?** `backend/packages/` contains pre-compiled binary wheels — `psycopg2_binary`, `pydantic_core`, `SQLAlchemy`, `greenlet` and others ship compiled C extensions tied to one CPython version. A 3.12 interpreter will reject every `cp311` wheel and, with no internet to fall back on, the install fails outright.
 
----
-
-## Offline install (quick)
-
-From the repository root:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+```bash
+# Start (Windows example)
+& "C:\Program Files\PostgreSQL\14\bin\pg_ctl.exe" -D ".pgdata" -l ".pgdata/logfile" start
+# In backend/.env: PG_HOST=127.0.0.1, PG_PORT=5433, and your own user, password and database
 ```
 
 The script is idempotent — re-running it is safe. It will:
@@ -86,304 +96,75 @@ The defaults work for a standard local PostgreSQL install. See [Configuration](#
 ```powershell
 cd backend
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install --no-index --find-links=packages -r requirements.txt
+.venv\Scripts\activate          # Windows (macOS and Linux: source .venv/bin/activate)
+pip install -r requirements.txt
+copy .env.example .env          # Windows (macOS and Linux: cp .env.example .env)
 ```
 
-`--no-index` forbids any network access, and `--find-links=packages` points pip at the vendored wheels. If this succeeds you have a complete backend install.
+In `backend/.env`, set the database and `CORS_ORIGINS`:
 
-### 3. Frontend dependencies
+| Setting | Meaning |
+|---|---|
+| `PG_HOST`, `PG_PORT` | Where PostgreSQL is |
+| `PG_USER`, `PG_PASSWORD` | The database sign-in. Put single quotes around a password with special characters. Do not percent-encode it. |
+| `PG_DATABASE` | The database's name |
+| `PG_SCHEMA` | `public`, unless the app shares a database with other projects. Then give it its own schema, using lowercase letters, numbers and `_`. Only that schema is used, and `alembic upgrade head` creates it if it is missing. **Changing this later does not move your data:** the app starts with an empty schema. |
 
-```powershell
-cd frontend
-npm ci --offline --cache .\vendor\npm-cache
-```
+You can still use one `DATABASE_URL` instead. **When it is set, all the `PG_` settings are ignored**, so remove it to use them. Settings in the terminal's environment come before the ones in the file. Then run:
 
-`--offline` makes npm fail loudly rather than silently reaching for the network, so a successful run proves the vendored cache is complete.
-
-> Use `npm ci`, not `npm install`. `ci` installs exactly what `package-lock.json` pins; `install` may try to resolve newer versions and will fail without a network.
-
-### 4. Database
-
-The app connects as a role named `todo`. Create it with a superuser account:
-
-```powershell
-& "C:\Program Files\PostgreSQL\18\bin\psql.exe" -h 127.0.0.1 -p 5432 -U postgres -d postgres
-```
-
-Then, at the `postgres=#` prompt:
-
-```sql
-CREATE ROLE todo WITH LOGIN PASSWORD 'todo' CREATEDB;
-CREATE DATABASE daily_todo      OWNER todo;
-CREATE DATABASE daily_todo_test OWNER todo;
-\q
-```
-
-Adjust `18` in the path to match your PostgreSQL version.
-
-### 5. Migrations
-
-```powershell
-cd backend
-.venv\Scripts\python.exe -m alembic upgrade head
-```
-
-This creates 19 tables and seeds a default board named **Personal**. You should see 14 migrations run, ending at `014_task_recurrence`.
-
----
-
-## Running the app
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\start.ps1
-```
-
-This opens two windows — backend and frontend. To stop everything cleanly:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\stop.ps1
-```
-
-Closing the windows alone is not always enough — see the port note in [Troubleshooting](#troubleshooting).
-
-Or start each by hand, in two terminals:
-
-```powershell
-# Terminal 1 - backend
-cd backend
-.venv\Scripts\activate
+```bash
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
-```powershell
-# Terminal 2 - frontend
+- API documentation: http://localhost:8000/docs (Swagger UI) or http://localhost:8000/redoc
+- Check that the API is running: http://localhost:8000/api/v1/health
+
+The first account created takes over the built-in starter account and its boards.
+
+### 3. Frontend
+
+With [nvm-windows](https://github.com/coreybutler/nvm-windows), run `nvm install 20.9.0` and `nvm use 20.9.0`. With nvm on macOS or Linux, run `nvm install` in `frontend/`, which reads `.nvmrc`.
+
+```bash
 cd frontend
+node --version                  # must be v20.9.0
+copy .env.example .env.local    # Windows (macOS and Linux: cp .env.example .env.local)
+npm ci
 npm run dev
 ```
 
-| | URL |
+Open http://localhost:3000. On Windows, use a path that starts with `D:\` rather than `d:\`.
+
+The development server only accepts connections from your own computer and always uses port 3000, which must be listed in `CORS_ORIGINS`. If another program is using that port, stop that program first.
+
+### Changing the server address
+
+| File | Setting | What it is |
+|------|---------|------------|
+| `backend/.env` | `PUBLIC_BASE_URL` | The address browsers use for the API. Links to images and files use it, including images already in tasks. |
+| `backend/.env` | `CORS_ORIGINS` | The addresses of the web app, separated by commas |
+| `frontend/.env.local` | `VITE_API_URL` | The same address as `PUBLIC_BASE_URL`. **It is public, so never put a secret here.** |
+
+Restart the backend after changing its settings. After changing `VITE_API_URL`, build the frontend again, or restart the development server. If it is not set, the app uses port 8000 on the host it was loaded from. An invalid address stops the build.
+
+The backend always reads `backend/.env`, whichever folder it is started from. Environment variables take priority over this file.
+
+## Frontend commands
+
+Run these in `frontend/`:
+
+| Command | What it does |
 |---|---|
-| App | http://localhost:3000 |
-| API | http://localhost:8000 |
-| Interactive API docs | http://localhost:8000/docs |
-| Health check | http://localhost:8000/api/v1/health |
-
-> **Always start uvicorn from inside `backend\`.** `app/core/config.py` loads `.env` relative to the *current working directory*, not the package directory. Launched from the repo root, the backend silently falls back to its built-in defaults and will fail to reach your database.
-
-The first page load takes ~15 seconds while Next.js compiles. Subsequent loads are fast.
-
-### First run
-
-There are no user accounts after a fresh install. Open http://localhost:3000, register an account, and you'll land on the seeded **Personal** board.
-
----
-
-## Configuration
-
-### `backend/.env`
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `DATABASE_URL` | `postgresql://todo:todo@127.0.0.1:5432/daily_todo` | Main database connection. |
-| `TEST_DATABASE_URL` | `...:5432/daily_todo_test` | Used by pytest. **Must differ from `DATABASE_URL`** — the suite wipes whatever it points at. |
-| `CORS_ORIGINS` | `http://localhost:3000,http://localhost:3012` | Comma-separated. The backend rejects mutating requests whose `Origin` header isn't listed. |
-| `UPLOAD_DIR` | `uploads` | Attachment storage, relative to `backend/`. |
-| `MAX_UPLOAD_BYTES` | `10485760` | 10 MB per attachment. |
-| `PUBLIC_BASE_URL` | `http://localhost:8000` | Used to build absolute URLs. |
-| `ENVIRONMENT` | `development` | Setting `production` turns on secure cookies. |
-| `COOKIE_SECURE` | unset | Overrides the above. Only enable when serving over HTTPS. |
-| `SESSION_TTL_DAYS` | `30` | Session lifetime. |
-
-**If your PostgreSQL uses a non-default port**, change it in `DATABASE_URL` *and* `TEST_DATABASE_URL`. Check with:
-
-```powershell
-netstat -ano -p tcp | Select-String "LISTENING" | Select-String ":543"
-```
-
-**If you change the frontend port**, add the new origin to `CORS_ORIGINS` or every save will fail with `403 Invalid origin`.
-
-### `frontend/.env.local`
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend base URL, no trailing slash. |
-
-This file is optional — the fallback in `src/lib/api-client.ts` is the same value.
-
-### Security model
-
-The API uses cookie sessions with two layers of CSRF defence, which is worth knowing about because it shapes what a manual `curl` needs:
-
-- **Origin check** — every mutating request must carry an `Origin` header listed in `CORS_ORIGINS`, else `403 Invalid origin`.
-- **CSRF token** — mutating requests must also send `X-CSRF-Token`, fetched from `GET /api/v1/auth/csrf`, else `403 CSRF check failed`.
-
-Browsers set `Origin` automatically; `curl` does not. To hit the API by hand:
-
-```powershell
-curl -X POST http://127.0.0.1:8000/api/v1/tasks `
-  -H "Origin: http://localhost:3000" `
-  -H "X-CSRF-Token: <token from /auth/csrf>" `
-  -H "Content-Type: application/json" `
-  -b cookies.txt -d "{...}"
-```
-
----
-
-## How offline vendoring works
-
-Two vendored dependency stores make a network-free install possible.
-
-### `backend/packages/` — Python wheels (~9 MB)
-
-39 pre-built `.whl` files covering `requirements.txt` and every transitive dependency, for CPython 3.11 on 64-bit Windows.
-
-To refresh them **on a machine with internet**:
-
-```powershell
-cd backend
-pip download -r requirements.txt -d packages --platform win_amd64 --python-version 311 --only-binary=:all:
-```
-
-### `frontend/vendor/npm-cache/` — npm cache
-
-An npm content-addressable cache holding the tarball for every package in `package-lock.json`. It is *not* a `node_modules` folder — `npm ci --offline` unpacks it into `node_modules` at install time.
-
-This is preferable to copying `node_modules` directly: it is roughly half the size, verified against the lockfile's integrity hashes, and reproduces a clean install rather than a snapshot of one machine's state.
-
-To refresh it **on a machine with internet**:
-
-```powershell
-cd frontend
-npm ci --cache .\vendor\npm-cache
-```
-
-Re-run that whenever `package.json` or `package-lock.json` changes, otherwise the offline install will fail on the missing package.
-
----
-
-## Moving the project to another machine
-
-Copy the whole project folder, **including these normally-ignored directories**:
-
-| Path | Include? | Why |
-|---|---|---|
-| `backend/packages/` | **Yes** | Offline Python wheels. Untracked by git. |
-| `frontend/vendor/npm-cache/` | **Yes** | Offline npm cache. Untracked by git. |
-| `backend/.venv/` | No | Contains absolute paths to this machine. Recreate it on the target. |
-| `frontend/node_modules/` | No | Rebuilt from the vendored cache. |
-| `frontend/.next/`, `.next-dev/` | No | Build output. |
-| `backend/.env` | Optional | Recreated from `.env.example` by the setup script. |
-| `backend/uploads/` | Only to keep attachments | Your uploaded files live here. |
-
-> **A `git clone` is not enough.** `backend/packages/` and `frontend/vendor/npm-cache/` are untracked, so cloning gives you a project that cannot be installed offline. Copy the folder — via USB drive, for example — rather than cloning.
-
-Then on the target machine:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
-```
-
-To bring your existing data across as well, dump it on the source machine and restore on the target:
-
-```powershell
-# Source
-& "C:\Program Files\PostgreSQL\18\bin\pg_dump.exe" -h 127.0.0.1 -U todo -d daily_todo -Fc -f daily_todo.dump
-
-# Target (after setup.ps1 has created the database)
-& "C:\Program Files\PostgreSQL\18\bin\pg_restore.exe" -h 127.0.0.1 -U todo -d daily_todo --clean --if-exists daily_todo.dump
-```
-
-Copy `backend/uploads/` across too, or attachments will 404.
-
----
-
-## Troubleshooting
-
-**`password authentication failed for user "todo"`**
-The role doesn't exist yet, or its password isn't `todo`. Redo [step 4](#4-database). To reset an existing role: `ALTER ROLE todo WITH PASSWORD 'todo';`
-
-**`connection refused` on port 5432**
-PostgreSQL isn't running: `Get-Service *postgres*`, then `Start-Service postgresql-x64-18`. If it's running on a different port, update `DATABASE_URL`.
-
-**`ERROR: Could not find a version that satisfies the requirement ...`**
-pip fell through to the network and found nothing. Either you're not on Python 3.11, or a wheel is missing from `backend/packages/`. Confirm with `python --version`.
-
-**`npm ci` fails with `ENOTCACHED` or a registry timeout**
-The vendored cache doesn't match `package-lock.json`. Refresh it on a networked machine (see [above](#how-offline-vendoring-works)).
-
-**`403 Invalid origin` on every save**
-The frontend's origin isn't in `CORS_ORIGINS`. If you moved the frontend off port 3000, add the new origin to `backend/.env` and restart the backend.
-
-**Backend starts but can't reach the database, despite a correct `.env`**
-You started uvicorn from the wrong directory. `.env` is read relative to the working directory — `cd backend` first.
-
-**Port 3000 or 8000 stays occupied after closing the window**
-Run `scripts\stop.ps1`.
-
-Both servers spawn a worker that inherits the listening socket: `uvicorn --reload` forks a reloader child, and `npm run dev` spawns `next dev`. Closing the terminal kills the parent but not the worker, which keeps holding the port. Worse, `netstat` keeps reporting the *dead parent's* PID — so the obvious fix fails:
-
-```powershell
-netstat -ano -p tcp | Select-String ":8000.*LISTENING"   # shows PID 16428
-Stop-Process -Id 16428 -Force                            # "process does not exist"
-```
-
-`scripts\stop.ps1` walks the process tree and kills the actual holder. To do it by hand, find the orphan by its parent PID:
-
-```powershell
-Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'parent_pid=16428' } |
-    Select-Object ProcessId, CommandLine
-Stop-Process -Id <that PID> -Force
-```
-
-**`alembic upgrade head` says the target database is not up to date**
-Check current state with `.venv\Scripts\python.exe -m alembic current`. A fresh database should reach `014_task_recurrence`.
-
----
-
-## API reference
-
-All routes are under `/api/v1`. Every endpoint except `/health`, `/auth/register`, `/auth/login` and `/auth/csrf` requires an authenticated session.
-
-### Auth
-| Method | Path | Description |
-|---|---|---|
-| `POST` | `/auth/register` | Create an account. Body: `email`, `password`, `display_name`. |
-| `POST` | `/auth/login` | Start a session. |
-| `POST` | `/auth/logout` | End the session. |
-| `GET` | `/auth/me` | Current user. |
-| `GET` | `/auth/csrf` | Fetch a CSRF token. |
-
-### Boards
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/boards` | List boards with task counts. |
-| `POST` | `/boards` | Create a board with default statuses and an Uncategorized category. |
-| `GET` | `/boards/{id}` | Board metadata. |
-| `PATCH` | `/boards/{id}` | Update name, color, icon, timezone. |
-| `PATCH` | `/boards/{id}/reorder` | Reorder active boards. |
-| `POST` | `/boards/{id}/archive` · `/restore` | Archive or restore (data is kept). |
-| `DELETE` | `/boards/{id}` | Delete permanently. |
-| `GET` | `/boards/{id}/view?date=` | Columns and tasks for a day. |
-| `GET` | `/boards/{id}/categories` · `/columns` | Board's categories / columns. |
-
-### Tasks
-| Method | Path | Description |
-|---|---|---|
-| `POST` | `/tasks` | Create. Requires `board_id`, `column_id`, `title`, `due_date`, `category_id`. |
-| `GET` `PATCH` `DELETE` | `/tasks/{id}` | Read, update, delete. |
-| `PATCH` | `/tasks/{id}/move` | Transactional reorder / column move. |
-| `PATCH` | `/tasks/{id}/subtasks/{subtask_id}` · `/subtasks/reorder` | Subtask edits. |
-| `GET` | `/tasks/{id}/attachments/{attachment_id}/download` | Download an attachment. |
-
-`category_id` is required and may not be null — fetch a valid one from `/boards/{id}/categories` first.
-
-Move body:
-
-```json
-{ "target_column_id": "uuid", "target_position": 2, "expected_version": 4 }
-```
-
-Returns `409` when `expected_version` is stale.
+| `npm ci` | Installs the exact package versions in the lockfile |
+| `npm run dev` | Starts the development server |
+| `npm run typecheck` | Checks the types |
+| `npm run lint` | Checks the code. Warnings also count as failures. |
+| `npm test` | Runs the tests |
+| `npm run build` | Checks the types and builds the app in `dist/` |
+| `npm run preview` | Opens the built app on your computer. **Do not use this in production.** |
+
+There is no `npm start`, because NGINX serves the built app in production. See [Deploying on RHEL 8](docs/RHEL8_DEPLOYMENT.md).
 
 ### Columns, recurrence, and the rest
 | Method | Path | Description |
@@ -406,37 +187,65 @@ Returns `409` when `expected_version` is stale.
 
 ### Backend
 
+Backend tests **must** use a dedicated database. They never use the app's own database.
+
 Tests require a dedicated database and never fall back to `DATABASE_URL`. `TEST_DATABASE_URL` must point at a different database, which `scripts\setup.ps1` creates for you.
 
-```powershell
+```sql
+CREATE DATABASE daily_todo_test;
+```
+
+2. Set `TEST_DATABASE_URL` in `backend/.env`. It must be a different database from the one the app uses, even if `PG_SCHEMA` is different:
+
+```
+TEST_DATABASE_URL=postgresql://todo:todo@127.0.0.1:5433/daily_todo_test
+```
+
+3. Run tests:
+
+```bash
 cd backend
 .venv\Scripts\python.exe -m pytest -q
 ```
 
+If `TEST_DATABASE_URL` is missing, or is the app's own database, pytest stops immediately with an error. Test commits are rolled back so they cannot leak into other tests or the development database. Existing development data is never deleted automatically.
+
+The tests also save uploaded files, so set `UPLOAD_DIR` to a temporary folder when you run them.
+
+**Known failure:** `test_every_api_error_message_has_a_code` failed before the migration and still does. See [Upgrade recommendations](docs/UPGRADE_RECOMMENDATIONS.md#4-testing).
+
 ### Frontend
 
-```powershell
+```bash
 cd frontend
-npx vitest run
-npx tsc --noEmit    # typecheck - currently clean
+npm run lint
+npm test
+npm run build
 ```
 
----
+## API changes
 
-## Known issues
+After changing the API, update its documentation. A backend test fails if you do not:
 
-Both of these are pre-existing and affect **tests only** — the app itself runs correctly.
-
-**53 backend recurrence tests fail on hardcoded dates.** The failures are confined to `test_recurrence_edit_scopes.py`, `test_recurrence_delete_scopes.py`, `test_recurrence_series_management.py`, `test_recurrence_series_edit.py` and `test_task_recurrence.py`. Those tests pin absolute dates (`date(2026, 8, 21)`, `date(2026, 1, 2)`, …) while the service materializes occurrences into a rolling window of `today → today + 62 days` (`HORIZON_DAYS` in `app/services/recurrence_service.py`). Once real-world "today" moves past the pinned dates, the expected occurrences fall outside the window and never get generated. The pure date-math tests in `test_recurrence_dates.py` all pass, which confirms the recurrence logic itself is sound — the fixtures are simply stale. Fixing this means making the tests freeze "today" relative to their fixtures rather than pinning literals.
-
-**The frontend Vitest suite cannot start — the test toolchain requires Node 22+.** All 51 test files fail before a single test runs, with `TypeError: webidl.util.markAsUncloneable is not a function` thrown from `undici` while `jsdom` loads it. `npm ci` states the cause outright:
-
-```
-npm warn EBADENGINE package: 'jsdom@30.0.1'
-npm warn EBADENGINE required: { node: '^22.22.2 || ^24.15.0 || >=26.0.0' }
-npm warn EBADENGINE current:  { node: 'v20.19.5' }
+```bash
+cd backend
+python scripts/generate_api_docs.py
 ```
 
-`jsdom@30`, `undici@8` and `@testing-library/jest-dom@7` all declare Node 22+. Only the *test* dependencies are affected — Next.js, React and every runtime package install and run correctly on Node 20, and `npx tsc --noEmit` passes clean.
+## Documents
 
-Two ways out, both needing a networked machine: upgrade to Node 22 LTS (then re-vendor the npm cache), or pin `jsdom` to v26 and `@testing-library/jest-dom` to v6, which still support Node 20.
+People edit documents together over a WebSocket (`/api/v1/live/`), using Yjs in the browser and [pycrdt](https://github.com/y-crdt/pycrdt) in the backend. No other service is needed.
+
+- **After getting this version:** install the backend's `requirements.txt` again (it now includes `pycrdt`), run `alembic upgrade head`, and run `npm ci` in `frontend/`. Back up the database first. Undoing migration `027_docs_live` [deletes data](docs/RHEL8_DEPLOYMENT.md#21-rollback).
+- **With NGINX or another proxy:** it must allow WebSocket connections to `/api/v1/live/`. See the [deployment guide](docs/RHEL8_DEPLOYMENT.md#13-nginx-and-https).
+- **When adding a kind of block, formatting or block setting** (such as a section's icon): add it to `frontend/src/features/docs/editor/doc-schema.ts` and `backend/app/services/doc_content.py`, and raise `FORMAT_VERSION` in both. Browsers with the old version then ask to be reloaded, instead of deleting blocks that they do not know.
+- The messages are described in the [API reference](docs/API_REFERENCE.md#live-document-editing).
+
+## Moving from the Next.js version
+
+- **Rename `NEXT_PUBLIC_API_URL` to `VITE_API_URL`** in `frontend/.env.local` and your build settings. The development server and build stop with an explanation if only the old name is set.
+- Use Node.js 20.9.0 instead of 12, and run `npm ci`.
+- Use `npm run preview` instead of `npm start` to check a build on your computer. In production, use NGINX instead of the Next.js service.
+- The development server no longer accepts connections from other computers.
+- `.next`, `.next-dev`, `.swc`, `next-env.d.ts` and `tsconfig.tsbuildinfo` in `frontend/` are no longer used. Git ignores them, and you can delete them.
+- Moving from Next.js to Vite did not change the database or existing API behaviour. See the [results](docs/MIGRATION_PLAN.md#8-results) and [rollback steps](docs/RHEL8_DEPLOYMENT.md#21-rollback).

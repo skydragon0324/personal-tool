@@ -1,29 +1,32 @@
-export const MIN_PASSWORD_LENGTH = 10;
+import { t } from "@/i18n";
+
+export const MIN_PASSWORD_LENGTH = 8;
+const LOGIN_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{2,31}$/i;
 
 export function validateName(value: string): string | null {
-  if (!value.trim()) return "Name is required";
-  if (value.trim().length > 80) return "Name must be 80 characters or fewer";
+  if (!value.trim()) return t("auth.nameRequired");
+  if (value.trim().length > 80) return t("auth.nameTooLong");
   return null;
 }
 
-export function validateEmail(value: string): string | null {
-  const email = value.trim();
-  if (!email) return "Email is required";
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return "Enter a valid email address";
+export function validateLoginId(value: string): string | null {
+  const loginId = value.trim();
+  if (!loginId) return t("auth.loginIdRequired");
+  if (!LOGIN_ID_PATTERN.test(loginId)) return t("auth.loginIdInvalid");
   return null;
 }
 
 export function validatePassword(value: string): string | null {
-  if (!value) return "Password is required";
+  if (!value) return t("auth.passwordRequired");
   if (value.length < MIN_PASSWORD_LENGTH) {
-    return `Password must be at least ${MIN_PASSWORD_LENGTH} characters`;
+    return t("auth.passwordTooShort", { min: MIN_PASSWORD_LENGTH });
   }
   return null;
 }
 
 export function validateConfirmPassword(password: string, confirm: string): string | null {
-  if (!confirm) return "Confirm your password";
-  if (password !== confirm) return "Passwords do not match";
+  if (!confirm) return t("auth.confirmRequired");
+  if (password !== confirm) return t("auth.passwordsDiffer");
   return null;
 }
 

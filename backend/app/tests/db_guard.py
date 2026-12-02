@@ -28,7 +28,7 @@ def assert_distinct_database_urls(test_url: str | None, dev_url: str | None) -> 
         return test
     if _identity(test) == _identity(dev) or test.rstrip("/").lower() == dev.rstrip("/").lower():
         raise DatabaseIsolationError(
-            "TEST_DATABASE_URL must be a different database than DATABASE_URL. "
+            "TEST_DATABASE_URL must be a different database than the app's (PG_DATABASE or DATABASE_URL). "
             "Refusing to run tests against the development database."
         )
     return test

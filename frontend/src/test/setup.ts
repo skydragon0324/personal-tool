@@ -1,6 +1,5 @@
 import { cleanup } from "@testing-library/react";
-import { afterEach } from "vitest";
-import "@testing-library/jest-dom/vitest";
+import "@testing-library/jest-dom";
 
 afterEach(() => {
   cleanup();
@@ -32,3 +31,6 @@ Element.prototype.scrollIntoView = function scrollIntoView() {
   return undefined;
 };
 
+// jsdom has no layout. ProseMirror (the text editor) asks where the selection is when it is clicked.
+Range.prototype.getClientRects = () => document.createElement("div").getClientRects();
+Range.prototype.getBoundingClientRect = () => document.createElement("div").getBoundingClientRect();

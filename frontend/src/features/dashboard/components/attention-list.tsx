@@ -1,12 +1,12 @@
-"use client";
-
 import { useState } from "react";
-import Link from "next/link";
+import Link from "@/components/link";
 
 import { PriorityBadge } from "@/features/tasks/components/priority-badge";
 import { formatDisplayDate } from "@/lib/dates";
+import { taskHref } from "@/lib/task-view-style";
 
 import type { DashboardAttentionItem } from "../types";
+import { t } from "@/i18n";
 
 export function AttentionList({
   empty,
@@ -24,7 +24,7 @@ export function AttentionList({
       {items.map((item) => (
         <li key={item.id}>
           <Link
-            href={`/boards/${item.board_id}?task=${item.id}`}
+            href={taskHref(item.board_id, item.id)}
             className="block rounded-lg px-2 py-2 hover:bg-[var(--app-surface-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--app-primary)]"
           >
             <div className="flex items-start gap-2">
@@ -57,23 +57,23 @@ export function AttentionTabs({
 
   return (
     <div>
-      <div role="tablist" aria-label="Attention lists" className="mb-3 flex gap-1 rounded-lg bg-[var(--app-surface-muted)] p-1">
+      <div role="tablist" aria-label={t("dashboard.attentionLists")} className="mb-3 flex gap-1 rounded-lg bg-[var(--app-surface-muted)] p-1">
         <TabButton
           selected={tab === "overdue"}
           onClick={() => setTab("overdue")}
-          label="Overdue"
+          label={t("dashboard.overdue")}
           count={overdue.length}
         />
         <TabButton
           selected={tab === "due_today"}
           onClick={() => setTab("due_today")}
-          label="Due today"
+          label={t("dashboard.dueToday")}
           count={dueToday.length}
         />
       </div>
       <div role="tabpanel">
         <AttentionList
-          empty={tab === "overdue" ? "No overdue tasks." : "Nothing due today."}
+          empty={tab === "overdue" ? t("dashboard.noOverdue") : t("dashboard.nothingDueToday")}
           items={items}
         />
       </div>

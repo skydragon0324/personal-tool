@@ -1,9 +1,25 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { readdirSync, readFileSync, statSync } from "fs";
+import { join } from "path";
 
-const HANGUL = /[가-힣]/;
+import { en } from "@/i18n/en";
+
+const CYRILLIC = /[А-Яа-яЁё]/;
 const SRC_ROOT = join(__dirname, "..");
+const I18N_ROOT = join(SRC_ROOT, "i18n");
+
+function englishText(key: string): string {
+  let node: unknown = en;
+  for (const part of key.split(".")) node = (node as Record<string, unknown> | undefined)?.[part];
+  if (typeof node === "string") return node;
+  if (node && typeof node === "object" && "other" in node) return String((node as { other: string }).other);
+  return key;
+}
+
+/** A source file with every t("key") / tRich("key") replaced by its English text, so assertions
+ * about the words people see still hold after the copy moved into the dictionary. */
+function readUi(path: string): string {
+  return readFileSync(path, "utf8").replace(/\bt(?:Rich)?\("([\w.]+)"/g, (_match, key: string) => englishText(key));
+}
 
 function walk(dir: string): string[] {
   const files: string[] = [];
@@ -12,6 +28,8 @@ function walk(dir: string): string[] {
     if (statSync(full).isDirectory()) {
       files.push(...walk(full));
     } else if (/\.(ts|tsx|css)$/.test(name) && !name.endsWith("english-ui.test.ts")) {
+      // Translations belong in the i18n dictionaries; everywhere else must stay English.
+      if (full.startsWith(I18N_ROOT)) continue;
       files.push(full);
     }
   }
@@ -19,20 +37,19 @@ function walk(dir: string): string[] {
 }
 
 describe("English UI copy", () => {
-  it("does not contain Korean user-facing strings", () => {
+  it("does not contain Russian user-facing strings", () => {
     const hits = walk(SRC_ROOT).flatMap((file) => {
       const lines = readFileSync(file, "utf8").split(/\r?\n/);
       return lines
-        .map((line, index) => (HANGUL.test(line) ? `${file}:${index + 1}:${line.trim()}` : null))
+        .map((line, index) => (CYRILLIC.test(line) ? `${file}:${index + 1}:${line.trim()}` : null))
         .filter((item): item is string => Boolean(item));
     });
     expect(hits).toEqual([]);
   });
 
   it("keeps primary board actions in English", () => {
-    const header = readFileSync(
+    const header = readUi(
       join(SRC_ROOT, "features/board/components/board-header.tsx"),
-      "utf8",
     );
     expect(header).toContain("Quick add");
     expect(header).toContain("Manage statuses");
@@ -40,16 +57,14 @@ describe("English UI copy", () => {
     expect(header).not.toContain("Daily Board");
     expect(header).not.toContain("Personal workspace");
     expect(header).not.toContain("System");
-    const sidebar = readFileSync(
+    const sidebar = readUi(
       join(SRC_ROOT, "features/shell/components/app-sidebar.tsx"),
-      "utf8",
     );
-    expect(sidebar).toContain("Life Management");
-    expect(sidebar).toContain("Today");
-    expect(sidebar).not.toContain("Inbox");
-    expect(sidebar).not.toContain("New board");
+    expect(sidebar).toContain(en.common.appName);
+    expect(sidebar).toContain("Home");
+    expect(sidebar).toContain("Inbox");
+    expect(sidebar).toContain("New board");
     expect(sidebar).not.toContain("Manage boards");
-    expect(sidebar).not.toContain("Recurring tasks");
     expect(sidebar).toContain("Boards");
     expect(sidebar).toContain("Notepad");
     expect(sidebar).toContain("Schedule");
@@ -63,15 +78,13 @@ describe("English UI copy", () => {
     expect(sidebar.indexOf('href="/today"')).toBeLessThan(sidebar.indexOf('href="/boards"'));
     expect(sidebar.indexOf('href="/boards"')).toBeLessThan(sidebar.indexOf('href="/notepad"'));
     expect(sidebar.indexOf('href="/notepad"')).toBeLessThan(sidebar.indexOf('href="/schedule"'));
-    const shell = readFileSync(
+    const shell = readUi(
       join(SRC_ROOT, "features/shell/components/life-management-shell.tsx"),
-      "utf8",
     );
     expect(shell).toContain("AppSidebar");
     expect(shell).not.toContain("GlobalNav");
-    const notepad = readFileSync(
+    const notepad = readUi(
       join(SRC_ROOT, "features/notepad/components/notepad-page.tsx"),
-      "utf8",
     );
     expect(notepad).toContain("Notepad");
     expect(notepad).toContain("New note");
@@ -80,25 +93,23 @@ describe("English UI copy", () => {
     expect(notepad).toContain("Create note");
     expect(notepad).toContain("Cards");
     expect(notepad).toContain("Table");
-    const notepadView = readFileSync(
+    const notepadView = readUi(
       join(SRC_ROOT, "features/notepad/utils/notepad-view.ts"),
-      "utf8",
     );
     expect(notepadView).toContain("life-management:notepad-view");
-    const today = readFileSync(join(SRC_ROOT, "features/today/components/today-page.tsx"), "utf8");
+    const today = readUi(join(SRC_ROOT, "features/today/components/today-page.tsx"));
     expect(today).toContain("Today");
     expect(today).toContain("Your tasks, schedule, and pinned notes for today.");
     expect(today).toContain("Could not load today.");
     expect(today).toContain("Retry");
     expect(today).not.toContain("later step");
-    const todaySchedule = readFileSync(
+    const todaySchedule = readUi(
       join(SRC_ROOT, "features/today/components/today-schedule-section.tsx"),
-      "utf8",
     );
     expect(todaySchedule).toContain("Today's schedule");
     expect(todaySchedule).toContain("Time blocks planned for today");
     expect(todaySchedule).toContain("Open schedule");
-    const todayLabels = readFileSync(join(SRC_ROOT, "features/today/utils/labels.ts"), "utf8");
+    const todayLabels = readUi(join(SRC_ROOT, "features/today/utils/labels.ts"));
     expect(todayLabels).toContain("Routine");
     expect(todayLabels).toContain("This week only");
     expect(todayLabels).toContain("Due today");
@@ -109,31 +120,27 @@ describe("English UI copy", () => {
     expect(today).toContain("Unfinished tasks past their due date");
     expect(today).toContain("Tasks whose active period includes today");
     expect(today).toContain("You're all caught up.");
-    const todayProgress = readFileSync(
+    const todayProgress = readUi(
       join(SRC_ROOT, "features/today/components/today-progress.tsx"),
-      "utf8",
     );
     expect(todayProgress).toContain("Today summary");
-    expect(todayProgress).toContain('label="Tasks"');
-    expect(todayProgress).toContain('label="Schedule"');
+    expect(todayProgress).toContain('label={Tasks)}');
+    expect(todayProgress).toContain('label={Schedule)}');
     expect(today).toContain("DashboardGrid");
-    expect(today).toContain("max-w-[1400px]");
-    const todayNotes = readFileSync(
+    expect(today).toContain("max-w-[1480px]");
+    const todayNotes = readUi(
       join(SRC_ROOT, "features/today/components/today-notes-section.tsx"),
-      "utf8",
     );
     expect(todayNotes).toContain("Pinned notes");
     expect(todayNotes).toContain("View all notes");
     expect(todayNotes).toContain("Open notepad");
     expect(todayNotes).toContain("line-clamp-2");
-    const todayRoute = readFileSync(join(SRC_ROOT, "app/(workspace)/today/page.tsx"), "utf8");
+    const todayRoute = readUi(join(SRC_ROOT, "pages/today.tsx"));
     expect(todayRoute).toContain("TodayPage");
-    const inboxRoute = readFileSync(join(SRC_ROOT, "app/(workspace)/inbox/page.tsx"), "utf8");
-    expect(inboxRoute).toContain('redirect("/today")');
-    expect(inboxRoute).not.toContain("InboxPage");
-    const schedule = readFileSync(
+    const routes = readUi(join(SRC_ROOT, "app/routes.tsx"));
+    expect(routes).toContain("inbox: () => import(");
+    const schedule = readUi(
       join(SRC_ROOT, "features/schedule/components/schedule-page.tsx"),
-      "utf8",
     );
     expect(schedule).toContain("Schedule");
     expect(schedule).toContain("Day");
@@ -142,9 +149,8 @@ describe("English UI copy", () => {
     expect(schedule).toContain("New schedule");
     expect(schedule).toContain("Add your first schedule");
     expect(schedule).not.toContain("Schedule setup will be added next.");
-    const dashboard = readFileSync(
+    const dashboard = readUi(
       join(SRC_ROOT, "features/dashboard/components/boards-dashboard-page.tsx"),
-      "utf8",
     );
     expect(dashboard).toContain("Overview");
     expect(dashboard).toContain("Board progress");
@@ -153,82 +159,35 @@ describe("English UI copy", () => {
     expect(dashboard).toContain("Active boards");
     expect(dashboard).toContain("New board");
     expect(dashboard).toContain("Manage boards");
-    expect(dashboard).toContain("Recurring tasks");
     expect(dashboard).toContain("DashboardGrid");
     expect(dashboard).toContain("Due today");
     expect(dashboard).toContain("Overdue");
-    const recurring = readFileSync(
-      join(SRC_ROOT, "features/recurrence/components/recurring-tasks-page.tsx"),
-      "utf8",
-    );
-    expect(recurring).toContain("Recurring tasks");
-    expect(recurring).toContain("Manage repeating work across your boards.");
-    expect(recurring).toContain("Back to boards");
-    expect(recurring).toContain("No future occurrence");
-    expect(recurring).toContain("Customized");
-    expect(recurring).toContain("Reset filters");
-    expect(recurring).toContain("No recurring tasks yet");
-    expect(recurring).toContain("Actions");
-    expect(recurring).toContain("Pause");
-    expect(recurring).toContain("Resume");
-    expect(recurring).toContain("Pausing...");
-    expect(recurring).toContain("Resuming...");
-    expect(recurring).toContain("Restore the board before resuming this recurring task.");
-    expect(recurring).toContain("Restore the board before editing this recurring task.");
-    expect(recurring).toContain("Edit");
-    expect(recurring).not.toContain("Delete");
-    const pauseDialog = readFileSync(
-      join(SRC_ROOT, "features/recurrence/components/pause-recurrence-dialog.tsx"),
-      "utf8",
-    );
-    expect(pauseDialog).toContain("Pause recurring task?");
-    expect(pauseDialog).toContain(
-      "Future occurrences will stop generating. Existing tasks and completed history will stay.",
-    );
-    const actionsHook = readFileSync(
-      join(SRC_ROOT, "features/recurrence/hooks/use-recurrence-series-actions.ts"),
-      "utf8",
-    );
-    expect(actionsHook).toContain("Recurring task paused");
-    expect(actionsHook).toContain("Recurring task resumed");
-    expect(actionsHook).toContain("Could not pause recurring task");
-    expect(actionsHook).toContain("Could not resume recurring task");
-    const updateHook = readFileSync(
-      join(SRC_ROOT, "features/recurrence/hooks/use-update-recurrence-series.ts"),
-      "utf8",
-    );
-    expect(updateHook).toContain("Recurring task updated");
     expect(header).toContain("Create a status first");
-    const newBoard = readFileSync(
+    const newBoard = readUi(
       join(SRC_ROOT, "features/board/components/new-board-modal.tsx"),
-      "utf8",
     );
     expect(newBoard).toContain("Initial statuses");
     expect(newBoard).toContain("Counts as completed");
-    const manageBoards = readFileSync(
+    const manageBoards = readUi(
       join(SRC_ROOT, "features/board/components/manage-boards-modal.tsx"),
-      "utf8",
     );
     expect(manageBoards).toContain("Delete permanently");
     expect(manageBoards).toContain("This action cannot be undone.");
-    const emptyStatuses = readFileSync(
+    const emptyStatuses = readUi(
       join(SRC_ROOT, "features/board/components/no-statuses-state.tsx"),
-      "utf8",
     );
     expect(emptyStatuses).toContain("No statuses yet");
     expect(emptyStatuses).toContain("Create a status to start adding tasks.");
-    const theme = readFileSync(
+    const theme = readUi(
       join(SRC_ROOT, "features/board/components/theme-toggle.tsx"),
-      "utf8",
     );
     expect(theme).toContain("Switch to dark mode");
     expect(theme).toContain("Switch to light mode");
     expect(theme).toContain("ThemeToggle");
     expect(theme).not.toContain("System");
     expect(theme).not.toContain('setColorScheme("auto")');
-    const toolbar = readFileSync(
+    const toolbar = readUi(
       join(SRC_ROOT, "features/board/components/board-toolbar.tsx"),
-      "utf8",
     );
     expect(toolbar).toContain("Due date");
     expect(toolbar).toContain("Year");
@@ -240,90 +199,32 @@ describe("English UI copy", () => {
     expect(toolbar).toContain("Reset");
     expect(toolbar).toContain("Created date range");
     expect(toolbar).not.toContain("description=");
-    const statuses = readFileSync(
+    const statuses = readUi(
       join(SRC_ROOT, "features/board/components/status-manager-modal.tsx"),
-      "utf8",
     );
     expect(statuses).toContain("Counts as completed");
     expect(statuses).toContain("Tasks in this status are counted as completed.");
-    expect(statuses).toContain("Archive status");
+    expect(statuses).toContain("Archive");
+    expect(statuses).toContain("Delete");
     expect(statuses).toContain("Restore");
     expect(statuses).toContain("Active (");
     expect(statuses).toContain("Archived (");
-    expect(statuses).toContain(
-      "Archiving hides this status from the board. Existing tasks must be moved to another",
-    );
+    expect(statuses).toContain("hides the status and lets you restore it later.");
     expect(statuses).toContain("Delete permanently");
     expect(statuses).toContain("Archive is reversible. Delete permanently cannot be undone.");
-    const boardPage = readFileSync(
+    const boardPage = readUi(
       join(SRC_ROOT, "features/board/components/board-page.tsx"),
-      "utf8",
     );
-    expect(boardPage).toContain('boardName={data?.name ?? "Board"}');
+    expect(boardPage).toContain('boardName={data?.name ?? Board)}');
     expect(boardPage).not.toContain("Daily Board");
     expect(boardPage).not.toContain('boardName={data?.name ?? "Life Management"}');
     expect(boardPage).toContain("dueDate={todayISO()}");
     expect(boardPage).not.toContain("dueDate={unbounded");
     expect(boardPage).not.toContain("dueDate={startDate}");
-    const subtasks = readFileSync(
+    const subtasks = readUi(
       join(SRC_ROOT, "features/tasks/components/subtask-list.tsx"),
-      "utf8",
     );
     expect(subtasks).toContain("Add a subtask");
     expect(subtasks).toContain("void handleCreate()");
-    const recurrence = readFileSync(
-      join(SRC_ROOT, "features/tasks/components/recurrence-fields.tsx"),
-      "utf8",
-    );
-    expect(recurrence).toContain("Does not repeat");
-    expect(recurrence).toContain("allowNone");
-    expect(recurrence).toContain("years");
-    const seriesEdit = readFileSync(
-      join(SRC_ROOT, "features/recurrence/components/recurring-series-edit-form.tsx"),
-      "utf8",
-    );
-    expect(seriesEdit).toContain("Pause or resume this series from the recurring tasks list.");
-    expect(seriesEdit).toContain("This status is used for newly generated tasks. Existing tasks will not move.");
-    expect(seriesEdit).toContain("Each occurrence is due this many days after it starts.");
-    expect(seriesEdit).toContain("Automatic — first available status");
-    expect(seriesEdit).toContain("No changes to save.");
-    expect(seriesEdit).toContain("This recurring task changed elsewhere.");
-    expect(seriesEdit).toContain("Reload latest");
-    expect(seriesEdit).not.toContain("Does not repeat");
-    expect(seriesEdit).not.toContain("Delete series");
-    const seriesModal = readFileSync(
-      join(SRC_ROOT, "features/recurrence/components/recurring-series-edit-modal.tsx"),
-      "utf8",
-    );
-    expect(seriesModal).toContain("Edit recurring task");
-    expect(seriesModal).toContain("Could not load recurring task.");
-    expect(recurrence).toContain("Weekdays");
-    expect(recurrence).toContain("If a month has fewer days, that month is skipped.");
-    expect(recurrence).toContain("February 29 is skipped in non-leap years.");
-    const scope = readFileSync(
-      join(SRC_ROOT, "features/tasks/components/recurrence-scope-dialog.tsx"),
-      "utf8",
-    );
-    expect(scope).toContain("This is a repeating task.");
-    expect(scope).toContain("This task only");
-    expect(scope).toContain("This and following tasks");
-    expect(scope).toContain("All unfinished tasks in the series");
-    expect(scope).toContain("All tasks in the series");
-    expect(scope).toContain("Completed and individually customized tasks are kept.");
-    expect(scope).toContain("This completed task will be permanently removed. Other repeats are kept.");
-    const drawer = readFileSync(
-      join(SRC_ROOT, "features/tasks/components/task-detail-drawer.tsx"),
-      "utf8",
-    );
-    expect(drawer).toContain("Stop repeating");
-    const taskForm = readFileSync(
-      join(SRC_ROOT, "features/tasks/components/task-form.tsx"),
-      "utf8",
-    );
-    expect(taskForm).toContain("Stop repeating?");
-    expect(taskForm).toContain("This series will stop repeating. Existing tasks are kept.");
-    expect(taskForm).toContain("if (recurrence === null)");
-    expect(taskForm).not.toContain("allowNone={false}");
-    expect(seriesEdit).toContain("allowNone={false}");
   });
 });

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import date
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -14,6 +14,7 @@ from app.schemas.today import (
     TodayScheduleRead,
     TodayTaskRead,
 )
+from app.services.ownership import task_focus
 from app.services.schedule_occurrence_service import entry_occurs_on, prune_old_occurrence_states
 
 PINNED_NOTES_LIMIT = 6
@@ -60,7 +61,7 @@ def _serialize_task(task: Task, board: Board, column: BoardColumn, selected: dat
         status_name=column.name,
         status_color=column.color,
         status_is_done=column.is_done,
-        subtask_completed=sum(1 for item in subtasks if item.is_completed),
+        subtask_completed=sum(1 for item in subtasks if item.completed_at is not None),
         subtask_total=len(subtasks),
         deadline_status=_deadline_status(task, column, selected),
     )
@@ -74,7 +75,8 @@ def _load_task_rows(db: Session, user_id: uuid.UUID, *extra_filters):
             .join(Board, Board.id == BoardColumn.board_id)
             .options(selectinload(Task.subtasks))
             .where(
-                Board.user_id == user_id,
+                task_focus(user_id),
+                Task.parent_task_id.is_(None),
                 Board.archived_at.is_(None),
                 BoardColumn.archived_at.is_(None),
                 *extra_filters,
@@ -108,9 +110,6 @@ def _sort_overdue(tasks: list[TodayTaskRead]) -> list[TodayTaskRead]:
 
 def get_today(db: Session, user_id: uuid.UUID, selected: date) -> TodayRead:
     prune_old_occurrence_states(db, user_id, selected)
-    from app.services.recurrence_service import fill_user_series
-
-    fill_user_series(db, user_id, start=selected, end=selected + timedelta(days=62))
     db.commit()
 
     active_rows = _load_task_rows(

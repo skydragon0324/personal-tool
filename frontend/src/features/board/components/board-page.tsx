@@ -1,16 +1,21 @@
-"use client";
+import { Loader } from "@mantine/core";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 
-import { useEffect, useMemo, useState } from "react";
-
+import { useAuth } from "@/features/auth/components/auth-provider";
+import { boardDocsHref } from "@/features/docs/utils/page-tree";
 import { DeleteTaskDialog } from "@/features/tasks/components/delete-task-dialog";
-import { RecurrenceScopeDialog } from "@/features/tasks/components/recurrence-scope-dialog";
-import { TaskDetailDrawer } from "@/features/tasks/components/task-detail-drawer";
+import { TaskDetailModal } from "@/features/tasks/components/task-detail-modal";
 import { TaskDialog } from "@/features/tasks/components/task-dialog";
 import { ApiError } from "@/lib/api-client";
 import { formatRangeLabel, todayISO } from "@/lib/dates";
-import { notifyApiError, notifyConflict } from "@/lib/notify";
+import { useRouter } from "@/lib/navigation";
+import { notifyApiError, notifyConflict, notifySuccess } from "@/lib/notify";
+import { OPEN_TASK_EVENT, type OpenTaskDetail } from "@/lib/open-task-event";
+import { readTaskViewStyle, taskPageHref } from "@/lib/task-view-style";
+import { screenHeight } from "@/lib/viewport";
 import { tasksByColumnFromView } from "../api/board-queries";
 import { useBoard } from "../hooks/use-board";
+import { useBoardMembers } from "../hooks/use-board-members";
 import { useCategories } from "../hooks/use-categories";
 import { useMoveTask } from "../hooks/use-move-task";
 import { useTaskMutations } from "../hooks/use-task-mutations";
@@ -40,21 +45,41 @@ import { rangesFromPreferences, readBoardPreferences } from "../utils/board-pref
 import { writeLastBoardId } from "../utils/last-board";
 import { createSaveNotice, isTaskInDateView } from "../utils/task-visibility";
 import { BoardHeader } from "./board-header";
+import { BoardMembersModal } from "./board-members-modal";
+import { MoveToBoardModal, type MovableTask } from "./move-to-board-modal";
 import { BoardSummaryCard } from "./board-summary";
 import { BoardToolbar } from "./board-toolbar";
 import { KanbanBoard } from "./kanban-board";
 import { NoStatusesState } from "./no-statuses-state";
 import { ProgressView } from "./progress-view";
-import { SaveNotice } from "./save-notice";
+import { showSaveNotice } from "./save-notice";
 import { StatusManagerModal } from "./status-manager-modal";
 import { TaskTable } from "./task-table";
+import { t } from "@/i18n";
+
+// Only downloaded when the tab is opened.
+const BoardDocs = lazy(() =>
+  import("@/features/docs/components/board-docs").then((module) => ({ default: module.BoardDocs })),
+);
 
 interface BoardPageProps {
   boardId: string;
   initialDate: string;
+  /** Show the Documents tab instead of the tasks. It has its own address. */
+  showDocuments: boolean;
+  /** The document and page that are open there. */
+  docId: string | null;
+  pageId: string | null;
 }
 
-export function BoardPage({ boardId, initialDate }: BoardPageProps) {
+export function BoardPage({
+  boardId,
+  initialDate,
+  showDocuments,
+  docId,
+  pageId,
+}: BoardPageProps) {
+  const router = useRouter();
   const { prefs, updatePrefs } = useBoardPreferences(boardId);
   const defaultRange = rangeForMode(prefs.rangeMode, initialDate, prefs.anchorDate);
   const [pickerRange, setPickerRange] = useState<DateRangeValue>(defaultRange);
@@ -63,9 +88,10 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
   const [dateField, setDateField] = useState<DateField>(prefs.dateField);
   const [customError, setCustomError] = useState<string | null>(null);
   const [filters, setFilters] = useState<BoardFilters>({
-    priority: prefs.priority,
+    priorities: prefs.priorities,
     query: DEFAULT_FILTERS.query,
-    categoryId: prefs.categoryId,
+    categoryIds: prefs.categoryIds,
+    assigneeIds: [],
   });
 
   useEffect(() => {
@@ -77,9 +103,10 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
     setDateField(loaded.dateField);
     setCustomError(null);
     setFilters({
-      priority: loaded.priority,
+      priorities: loaded.priorities,
       query: "",
-      categoryId: loaded.categoryId,
+      categoryIds: loaded.categoryIds,
+      assigneeIds: [],
     });
     writeLastBoardId(boardId, window.localStorage);
   }, [boardId]);
@@ -95,7 +122,7 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
     unbounded,
   };
   const dateLabel = unbounded
-    ? "All"
+    ? t("filters.all")
     : rangeMode === "year" && appliedRange[0]
       ? formatYearLabel(appliedRange[0])
       : rangeMode === "month" && appliedRange[0]
@@ -108,7 +135,15 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
   const { data, isLoading, isError, error, refetch } = useBoard(query);
   const categoriesQuery = useCategories(boardId);
   const moveTask = useMoveTask(query);
-  const { create, update, remove, stopRecurrence, uploadAttachment, deleteAttachment } = useTaskMutations(
+  const {
+    create,
+    update,
+    remove,
+    uploadAttachment,
+    deleteAttachment,
+    duplicate,
+    moveToBoard,
+  } = useTaskMutations(
     query,
     {
       shouldApplyToView: (task) =>
@@ -127,23 +162,65 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
   const [deleting, setDeleting] = useState<{
     id: string;
     title: string;
-    repeating?: boolean;
-    completed?: boolean;
+    // Set when deleting a sub-task: the modal goes back to its parent.
+    parentId?: string | null;
   } | null>(null);
   const [uploadErrors, setUploadErrors] = useState<string[]>([]);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [moving, setMoving] = useState<MovableTask | null>(null);
+  const membersQuery = useBoardMembers(boardId);
+  const people = membersQuery.data?.people ?? [];
+  const { user } = useAuth();
   const [statusTab, setStatusTab] = useState<"active" | "archived">("active");
-  const [saveNotice, setSaveNotice] = useState<ReturnType<typeof createSaveNotice> | null>(
-    null,
-  );
 
   useEffect(() => {
     const task = new URLSearchParams(window.location.search).get("task");
-    if (task) {
-      setViewingId(task);
+    if (!task) return;
+    if (readTaskViewStyle() === "page") {
+      // Replaces this address, so Back does not open the task again.
+      router.replace(taskPageHref(task));
+      return;
+    }
+    setViewingId(task);
+    setDetailMode("view");
+  }, [boardId, router]);
+
+  useEffect(() => {
+    function onOpenTask(event: Event) {
+      const detail = (event as CustomEvent<OpenTaskDetail>).detail;
+      if (!detail || detail.boardId !== boardId) return;
+      setViewingId(detail.taskId);
       setDetailMode("view");
     }
+    window.addEventListener(OPEN_TASK_EVENT, onOpenTask);
+    return () => window.removeEventListener(OPEN_TASK_EVENT, onOpenTask);
   }, [boardId]);
+
+  useEffect(() => {
+    // For example, after Back while a task was open.
+    if (showDocuments) setViewingId(null);
+  }, [showDocuments, docId, pageId]);
+
+  function openTaskPage(taskId: string, mode: "view" | "edit" = "view") {
+    // Closes the modal now: a very quick Back can return before this board has been removed.
+    setViewingId(null);
+    if (window.location.search) {
+      // Removes `?task=` from this history entry. Otherwise, Back would return to the board and
+      // open the task page again. The router's own state for the entry is kept.
+      window.history.replaceState(window.history.state, "", `/boards/${boardId}`);
+    }
+    router.push(taskPageHref(taskId, mode));
+  }
+
+  function openDetail(task: TaskSummary, mode: "view" | "edit" = "view") {
+    if (readTaskViewStyle() === "page") {
+      openTaskPage(task.id, mode);
+      return;
+    }
+    setViewingId(task.id);
+    setDetailMode(mode);
+  }
 
   const tasksByColumn = useMemo(() => {
     if (!data) return {};
@@ -176,15 +253,16 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
     setAppliedRange(range);
     setCustomError(null);
     setFilters({
-      priority: "",
+      priorities: [],
       query: "",
-      categoryId: "",
+      categoryIds: [],
+      assigneeIds: [],
     });
     updatePrefs({
       rangeMode: "month",
       dateField: "due_date",
-      priority: "",
-      categoryId: "",
+      priorities: [],
+      categoryIds: [],
       customRange: null,
       anchorDate: range[0],
     });
@@ -197,26 +275,25 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         await uploadAttachment.mutateAsync({ taskId, file });
       } catch (err) {
         failures.push(
-          `${file.name}: ${err instanceof Error ? err.message : "upload failed"}`,
+          `${file.name}: ${err instanceof Error ? err.message : t("boardPage.uploadFailed")}`,
         );
       }
     }
     setUploadErrors(failures);
   }
 
-  function showSaveNotice(task: TaskDetail) {
-    setSaveNotice(
-      createSaveNotice(
-        task,
-        {
-          startDate: unbounded ? null : startDate,
-          endDate: unbounded ? null : endDate,
-          unbounded,
-          dateField,
-        },
-        filters,
-      ),
+  function notifyTaskSaved(task: TaskDetail) {
+    const notice = createSaveNotice(
+      task,
+      {
+        startDate: unbounded ? null : startDate,
+        endDate: unbounded ? null : endDate,
+        unbounded,
+        dateField,
+      },
+      filters,
     );
+    showSaveNotice(notice, () => viewSavedTaskRef.current(notice.jumpDate));
   }
 
   async function handleCreate(
@@ -236,62 +313,110 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
           priority: payload.priority,
           category_id: payload.category_id,
           links: payload.links,
-          edit_scope: payload.edit_scope,
-          recurrence: payload.recurrence,
+          remind_at: payload.remind_at,
+          assignee_ids: payload.assignee_ids,
         },
       });
       if (pendingFiles.length) {
         await uploadPending(existingId, pendingFiles);
       }
-      showSaveNotice(updated);
+      notifyTaskSaved(updated);
       return updated;
     }
     const created = await create.mutateAsync(payload);
     if (pendingFiles.length) {
       await uploadPending(created.id, pendingFiles);
     }
-    showSaveNotice(created);
+    notifyTaskSaved(created);
     return created;
   }
 
   async function handleUpdate(payload: TaskCreate, pendingFiles: File[]) {
     if (!viewingId) {
-      throw new Error("Task is not loaded");
+      throw new Error(t("boardPage.taskNotLoaded"));
     }
-    const updated = await update.mutateAsync({
-      taskId: viewingId,
-      payload: {
-        title: payload.title,
-        description: payload.description,
-        content: payload.content,
-        start_date: payload.start_date,
-        due_date: payload.due_date,
-        priority: payload.priority,
-        category_id: payload.category_id,
-        links: payload.links,
-        edit_scope: payload.edit_scope,
-        recurrence: payload.recurrence,
-      } satisfies TaskUpdate,
-    });
+    const changes: TaskUpdate = {
+      title: payload.title,
+      description: payload.description,
+      content: payload.content,
+      start_date: payload.start_date,
+      due_date: payload.due_date,
+      priority: payload.priority,
+      category_id: payload.category_id,
+      links: payload.links,
+      remind_at: payload.remind_at,
+      assignee_ids: payload.assignee_ids,
+    };
+    const updated = await update.mutateAsync({ taskId: viewingId, payload: changes });
     if (pendingFiles.length) {
       await uploadPending(viewingId, pendingFiles);
     }
-    showSaveNotice(updated);
+    // Sub-tasks never show on the board, so there is no card to point at.
+    if (!updated.parent) notifyTaskSaved(updated);
     return updated;
   }
 
-  async function handleDelete(
-    scope: "this" | "this_and_future" | "series" = "this",
-    confirmCompleted = false,
-  ) {
+  async function handleDelete() {
     if (!deleting) return;
-    await remove.mutateAsync({
-      taskId: deleting.id,
-      deleteScope: deleting.repeating ? scope : "this",
-      confirmCompleted,
-    });
-    if (viewingId === deleting.id) setViewingId(null);
+    try {
+      await remove.mutateAsync({ taskId: deleting.id });
+    } catch (err) {
+      notifyApiError(err, t("boardPage.couldNotDelete"));
+      return;
+    }
+    if (viewingId === deleting.id) setViewingId(deleting.parentId ?? null);
     setDeleting(null);
+    notifySuccess(t("status.deleted", { name: deleting.title }));
+  }
+
+  async function handleDuplicate(taskId: string) {
+    try {
+      const copy = await duplicate.mutateAsync(taskId);
+      notifySuccess(t("boardPage.created", { title: copy.title }));
+    } catch (err) {
+      notifyApiError(err, t("boardPage.couldNotDuplicate"));
+    }
+  }
+
+  function startMove(task: {
+    id: string;
+    title: string;
+    assignees?: MovableTask["assignees"];
+  }) {
+    setMoving({
+      id: task.id,
+      title: task.title,
+      assignees: task.assignees ?? [],
+    });
+  }
+
+  async function handleMoveToBoard(boardIdTarget: string, columnId: string | null) {
+    if (!moving) return;
+    try {
+      const moved = await moveToBoard.mutateAsync({ taskId: moving.id, boardId: boardIdTarget, columnId });
+      if (viewingId === moving.id) setViewingId(null);
+      setMoving(null);
+      const kept = new Set((moved.assignees ?? []).map((person) => person.id));
+      const dropped = (moving.assignees ?? []).filter((person) => !kept.has(person.id));
+      notifySuccess(
+        dropped.length
+          ? t("boardPage.movedAndUnassigned", {
+              title: moved.title,
+              names: dropped.map((person) => person.display_name).join(", "),
+            })
+          : t("boardPage.moved", { title: moved.title }),
+      );
+    } catch (err) {
+      notifyApiError(err, t("boardPage.couldNotMove"));
+    }
+  }
+
+  async function handleAssign(task: TaskSummary, userIds: string[]) {
+    try {
+      await update.mutateAsync({ taskId: task.id, payload: { assignee_ids: userIds } });
+    } catch (err) {
+      notifyApiError(err, t("boardPage.couldNotUpdateAssignees"));
+    }
   }
 
   async function handleMoveStatus(task: TaskSummary, columnId: string) {
@@ -309,49 +434,68 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         notifyConflict();
         return;
       }
-      notifyApiError(err, "Could not change status");
+      notifyApiError(err, t("task.couldNotChangeStatus"));
     }
   }
 
-  function viewSavedTask() {
-    if (!saveNotice) return;
-    const next = expandRangeToInclude(
-      unbounded ? [null, null] : appliedRange,
-      saveNotice.jumpDate,
-    );
+  function viewSavedTask(jumpDate: string) {
+    const next = expandRangeToInclude(unbounded ? [null, null] : appliedRange, jumpDate);
     setRangeMode("custom");
     setPickerRange(next);
     setAppliedRange(next);
     updatePrefs({ rangeMode: "custom", customRange: next, anchorDate: next[0] });
   }
+  // The notification outlives this render, so its button must use the latest date range.
+  const viewSavedTaskRef = useRef(viewSavedTask);
+  viewSavedTaskRef.current = viewSavedTask;
 
   const hasStatuses = (data?.columns.length ?? 0) > 0;
-  const showEmptyStatuses = Boolean(data && !hasStatuses);
+  const showEmptyStatuses = Boolean(data && !hasStatuses && !showDocuments);
+  const shownTasks = showDocuments ? null : viewMode;
+  const isOwner = (data?.role ?? "owner") === "owner";
+  const memberCount = Math.max((membersQuery.data?.people.length ?? 1) - 1, 0);
 
   useEffect(() => {
+    // The Documents tab has its own titles.
+    if (showDocuments) return;
     const name = data?.name;
-    document.title = name ? `${name} · Life Management` : "Life Management";
+    document.title = name ? t("boardPage.documentTitle", { name }) : t("common.appName");
     return () => {
-      document.title = "Life Management";
+      document.title = t("common.appName");
     };
-  }, [data?.name]);
+  }, [data?.name, showDocuments]);
 
   return (
-    <div className="min-h-full bg-[var(--app-bg)] text-[var(--app-text)]">
+    <div
+      className="flex min-h-0 flex-col overflow-hidden bg-[var(--app-bg)] text-[var(--app-text)]"
+      style={{ height: screenHeight(100), maxHeight: screenHeight(100) }}
+    >
       <BoardHeader
-        boardName={data?.name ?? "Board"}
+        boardName={data?.name ?? t("board.board")}
         boardColor={data?.color}
         boardIcon={data?.icon_name}
         timezone={data?.timezone}
-        viewMode={viewMode}
-        onViewModeChange={(mode) => updatePrefs({ viewMode: mode })}
+        viewMode={showDocuments ? "documents" : viewMode}
+        onViewModeChange={(mode) => {
+          if (mode === "documents") {
+            router.push(boardDocsHref(boardId));
+            return;
+          }
+          updatePrefs({ viewMode: mode });
+          if (showDocuments) router.push(`/boards/${boardId}`);
+        }}
+        isDocumentOpen={docId !== null}
         onQuickAdd={() => setCreateColumnId(data?.columns[0]?.id ?? null)}
         onManageStatuses={() => {
           setStatusTab("active");
           setStatusOpen(true);
         }}
+        onShare={() => setShareOpen(true)}
+        isOwner={isOwner}
+        memberCount={memberCount}
         quickAddDisabled={!hasStatuses}
       />
+      {showDocuments ? null : (
       <BoardToolbar
         range={pickerRange}
         onRangeChange={(next) => {
@@ -374,9 +518,11 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         filters={filters}
         onFiltersChange={(next) => {
           setFilters(next);
-          updatePrefs({ priority: next.priority, categoryId: next.categoryId });
+          updatePrefs({ priorities: next.priorities, categoryIds: next.categoryIds });
         }}
         categories={categoriesQuery.data ?? []}
+        people={people}
+        currentUserId={user?.id}
         onReset={resetFilters}
         customError={customError}
         onCustomError={setCustomError}
@@ -386,18 +532,11 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
           updatePrefs({ rangeMode: "custom", customRange: range, anchorDate: range[0] });
         }}
       />
+      )}
 
-      {saveNotice ? (
-        <SaveNotice
-          message={saveNotice.message}
-          outOfRange={saveNotice.outOfRange}
-          hiddenByFilters={saveNotice.hiddenByFilters}
-          onViewTask={saveNotice.outOfRange ? viewSavedTask : undefined}
-          onDismiss={() => setSaveNotice(null)}
-        />
-      ) : null}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
 
-      {data ? (
+      {showDocuments ? null : data ? (
         <BoardSummaryCard
           summary={data.summary}
           dateLabel={dateLabel}
@@ -416,7 +555,7 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
       {uploadErrors.length ? (
         <div className="mx-auto mb-4 max-w-[1400px] px-4 text-sm sm:px-6">
           <div className="rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
-            Some attachments failed to upload:
+            {t("boardPage.uploadFailures")}
             <ul className="mt-1 list-disc pl-5">
               {uploadErrors.map((msg) => (
                 <li key={msg}>{msg}</li>
@@ -432,25 +571,31 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
           role="alert"
         >
           <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/40 dark:bg-rose-500/10 dark:text-rose-100">
-            {error instanceof Error ? error.message : "Failed to load board"}
+            {error instanceof Error ? error.message : t("boardPage.failedToLoad")}
             <button
               type="button"
               className="ml-2 font-medium underline"
               onClick={() => void refetch()}
             >
-              Retry
+              {t("common.retry")}
             </button>
           </div>
         </div>
       ) : null}
 
-      {isLoading && !data ? (
+      {isLoading && !data && !showDocuments ? (
         <div className="mx-auto max-w-[1400px] px-4 py-16 text-center text-[var(--app-text-muted)] sm:px-6">
-          Loading board…
+          {t("boardPage.loading")}
         </div>
       ) : null}
 
-      {showEmptyStatuses ? (
+      {showEmptyStatuses && !isOwner ? (
+        <div className="mx-auto max-w-[1400px] px-4 py-16 text-center text-[var(--app-text-muted)] sm:px-6">
+          {t("boardPage.noStatusesForMember")}
+        </div>
+      ) : null}
+
+      {showEmptyStatuses && isOwner ? (
         <NoStatusesState
           onCreate={() => {
             setStatusTab("active");
@@ -459,46 +604,61 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         />
       ) : null}
 
-      {data && hasStatuses && viewMode === "board" ? (
+      {data && hasStatuses && shownTasks === "board" ? (
         <KanbanBoard
           query={query}
           columns={data.columns}
           tasksByColumn={tasksByColumn}
           onAdd={setCreateColumnId}
-          onOpenDetail={(task, mode = "view") => {
-            setViewingId(task.id);
-            setDetailMode(mode);
-          }}
+          onOpenDetail={openDetail}
           onDelete={(task) =>
             setDeleting({
               id: task.id,
               title: task.title,
-              repeating: Boolean(task.recurrence?.series_id),
-              completed: Boolean(task.completed_at),
             })
           }
+          canManageStatuses={isOwner}
+          people={people}
+          onAssign={(task, userIds) => void handleAssign(task, userIds)}
+          onDuplicate={(task) => void handleDuplicate(task.id)}
+          onMoveToBoard={startMove}
         />
       ) : null}
 
-      {data && hasStatuses && viewMode === "table" ? (
-        <TaskTable
-          columns={data.columns}
-          tasksByColumn={tasksByColumn}
-          onOpenDetail={(task, mode = "view") => {
-            setViewingId(task.id);
-            setDetailMode(mode);
-          }}
-          onMoveStatus={(task, columnId) => void handleMoveStatus(task, columnId)}
-        />
+      {data && hasStatuses && shownTasks === "table" ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <TaskTable
+            columns={data.columns}
+            tasksByColumn={tasksByColumn}
+            onOpenDetail={openDetail}
+            onMoveStatus={(task, columnId) => void handleMoveStatus(task, columnId)}
+          />
+        </div>
       ) : null}
 
-      {data && hasStatuses && viewMode === "progress" ? (
-        <ProgressView columns={data.columns} tasksByColumn={tasksByColumn} />
+      {data && hasStatuses && shownTasks === "progress" ? (
+        <div className="min-h-0 flex-1 overflow-auto">
+          <ProgressView columns={data.columns} tasksByColumn={tasksByColumn} />
+        </div>
       ) : null}
+
+      {/* A document can be shared with someone who cannot open its board. This then opens it
+          on the main Documents page. */}
+      {showDocuments && (data || isLoading || docId) ? (
+        <Suspense fallback={<Loader className="mx-auto my-10" />}>
+          <BoardDocs
+            boardId={boardId}
+            boardName={data?.name}
+            docId={docId}
+            pageId={pageId}
+          />
+        </Suspense>
+      ) : null}
+      </div>
 
       <TaskDialog
         open={createColumnId !== null}
-        title="Add task"
+        title={t("boardPage.addTask")}
         boardId={boardId}
         columnId={createColumnId ?? data?.columns[0]?.id ?? ""}
         dueDate={todayISO()}
@@ -513,7 +673,7 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         }}
       />
 
-      <TaskDetailDrawer
+      <TaskDetailModal
         taskId={viewingId}
         mode={detailMode}
         boardId={boardId}
@@ -522,6 +682,8 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
         submitting={update.isPending || uploadAttachment.isPending}
         onModeChange={setDetailMode}
         onClose={() => setViewingId(null)}
+        onOpenTask={setViewingId}
+        onSwitchView={openTaskPage}
         onSubmit={handleUpdate}
         onUploadFile={async (taskId, file) =>
           uploadAttachment.mutateAsync({ taskId, file })
@@ -537,46 +699,42 @@ export function BoardPage({ boardId, initialDate }: BoardPageProps) {
           setDeleting({
             id: taskId,
             title,
-            repeating: Boolean(meta?.repeating),
-            completed: Boolean(meta?.completed),
+            parentId: meta?.parentId ?? null,
           });
         }}
-        onStopRepeat={
-          viewingId
-            ? async (seriesId) => {
-                await stopRecurrence.mutateAsync(seriesId);
-              }
-            : undefined
-        }
+        onDuplicate={(task) => void handleDuplicate(task.id)}
+        onMoveToBoard={startMove}
       />
 
-      {deleting?.repeating ? (
-        <RecurrenceScopeDialog
-          open
-          mode="delete"
-          taskTitle={deleting.title}
-          completed={Boolean(deleting.completed)}
-          submitting={remove.isPending}
-          onClose={() => setDeleting(null)}
-          onConfirm={(scope, confirmCompleted) =>
-            void handleDelete(scope, Boolean(confirmCompleted || deleting.completed))
-          }
-        />
-      ) : (
-        <DeleteTaskDialog
-          open={deleting !== null}
-          taskTitle={deleting?.title ?? ""}
-          submitting={remove.isPending}
-          onClose={() => setDeleting(null)}
-          onConfirm={() => void handleDelete()}
-        />
-      )}
+      <MoveToBoardModal
+        task={moving}
+        currentBoardId={boardId}
+        submitting={moveToBoard.isPending}
+        onClose={() => setMoving(null)}
+        onMove={(target, columnId) => void handleMoveToBoard(target, columnId)}
+      />
 
-      <StatusManagerModal
-        opened={statusOpen}
-        onClose={() => setStatusOpen(false)}
+      <DeleteTaskDialog
+        open={deleting !== null}
+        taskTitle={deleting?.title ?? ""}
+        submitting={remove.isPending}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => void handleDelete()}
+      />
+
+      {isOwner ? (
+        <StatusManagerModal
+          opened={statusOpen}
+          onClose={() => setStatusOpen(false)}
+          boardId={boardId}
+          initialTab={statusTab}
+        />
+      ) : null}
+      <BoardMembersModal
         boardId={boardId}
-        initialTab={statusTab}
+        boardName={data?.name ?? t("board.board")}
+        opened={shareOpen}
+        onClose={() => setShareOpen(false)}
       />
     </div>
   );

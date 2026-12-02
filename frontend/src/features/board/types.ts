@@ -13,9 +13,13 @@ export interface CategoryDetail extends Category {
 }
 
 export interface BoardFilters {
-  priority: Priority | "";
+  /** Tasks matching any of these priorities are shown; empty shows every priority. */
+  priorities: Priority[];
   query: string;
-  categoryId: string;
+  /** Tasks in any of these categories are shown; empty shows every category. */
+  categoryIds: string[];
+  /** Tasks matching any selected user or "unassigned" are shown; empty shows everyone. */
+  assigneeIds: string[];
 }
 
 export type TiptapJSON = Record<string, unknown>;
@@ -35,35 +39,6 @@ export interface TaskLinkInput {
   position: number;
 }
 
-export type RecurrenceFreq = "daily" | "weekly" | "monthly" | "yearly";
-export type RecurrenceStatus = "active" | "stopped" | "archived";
-export type EditScope = "this" | "this_and_future" | "series";
-export type DeleteScope = "this" | "this_and_future" | "series";
-
-export interface RecurrenceInput {
-  freq: RecurrenceFreq;
-  interval?: number;
-  weekdays?: number[];
-  month_day?: number | null;
-  until_date?: string | null;
-  occurrence_limit?: number | null;
-}
-
-export interface RecurrenceRead {
-  series_id: string;
-  status: RecurrenceStatus;
-  freq: RecurrenceFreq;
-  interval: number;
-  weekdays: number[];
-  month_day: number | null;
-  until_date: string | null;
-  occurrence_limit: number | null;
-  occurrence_date: string | null;
-  original_occurrence_date: string | null;
-  is_detached: boolean;
-  occurrence_index: number | null;
-}
-
 export interface TaskAttachment {
   id: string;
   original_name: string;
@@ -75,6 +50,13 @@ export interface TaskAttachment {
 }
 
 /** Board card payload — no full rich content. */
+/** Someone on a board who a task can be assigned to. */
+export interface TaskAssignee {
+  id: string;
+  display_name: string;
+  login_id: string;
+}
+
 export interface TaskSummary {
   id: string;
   column_id: string;
@@ -95,15 +77,27 @@ export interface TaskSummary {
   subtask_total: number;
   subtask_completed: number;
   category: Category;
-  recurrence?: RecurrenceRead | null;
+  /** Everyone the task is assigned to (can be several). */
+  assignees?: TaskAssignee[];
 }
 
+/**
+ * A sub-task as listed under its parent. Sub-tasks are full tasks (open one with its id for
+ * everything); they are left out of task lists and reached through the parent.
+ */
 export interface TaskSubtask {
   id: string;
+  /** The parent task. */
   task_id: string;
   title: string;
   is_completed: boolean;
   position: number;
+  column_id: string;
+  start_date: string;
+  due_date: string;
+  priority: Priority;
+  completed_at: string | null;
+  assignees?: TaskAssignee[];
   created_at: string;
   updated_at: string;
 }
@@ -122,13 +116,17 @@ export interface TaskDetail {
   position: number;
   version: number;
   completed_at: string | null;
+  remind_at?: string | null;
   created_at: string;
   updated_at: string;
   links: TaskLink[];
   attachments: TaskAttachment[];
   subtasks: TaskSubtask[];
+  /** Set when this task is a sub-task. */
+  parent?: { id: string; title: string } | null;
   category: Category;
-  recurrence?: RecurrenceRead | null;
+  /** Everyone the task is assigned to (can be several). */
+  assignees?: TaskAssignee[];
 }
 
 export interface BoardColumn {
@@ -163,13 +161,29 @@ export interface BoardListItem {
   timezone: string;
   position: number;
   archived_at: string | null;
+  /** Your personal folder for this board; null when ungrouped or shared with you. */
+  folder_id?: string | null;
   created_at: string;
   updated_at: string;
   total_tasks: number;
   completed_tasks: number;
   status_count: number;
   attachment_count: number;
+  /** "member" when the board is shared with you by someone else. */
+  role?: BoardRole;
+  owner_name?: string | null;
+  member_count?: number;
 }
+
+export interface BoardFolder {
+  id: string;
+  name: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type BoardRole = "owner" | "member";
 
 export interface BoardStatusSeed {
   name: string;
@@ -184,6 +198,7 @@ export interface BoardCreate {
   color?: string;
   icon_name?: string | null;
   timezone?: string;
+  folder_id?: string | null;
   statuses?: BoardStatusSeed[];
 }
 
@@ -209,6 +224,7 @@ export interface BoardView {
   task_limit: number;
   summary: BoardSummary;
   columns: BoardColumn[];
+  role?: BoardRole;
 }
 
 export interface TaskCreate {
@@ -221,8 +237,10 @@ export interface TaskCreate {
   due_date: string;
   priority?: Priority;
   links?: TaskLinkInput[];
-  recurrence?: RecurrenceInput | null;
-  edit_scope?: EditScope;
+  /** ISO timestamp with offset; null clears the reminder. */
+  remind_at?: string | null;
+  /** Everyone to assign; an empty list leaves the task unassigned. */
+  assignee_ids?: string[];
 }
 
 export interface TaskUpdate {
@@ -234,8 +252,8 @@ export interface TaskUpdate {
   priority?: Priority;
   category_id?: string;
   links?: TaskLinkInput[];
-  edit_scope?: EditScope;
-  recurrence?: RecurrenceInput | null;
+  remind_at?: string | null;
+  assignee_ids?: string[];
 }
 
 export interface TaskMove {
@@ -258,3 +276,21 @@ export interface BoardQueryParams {
 
 /** @deprecated use TaskSummary */
 export type Task = TaskSummary;
+
+export interface BoardPerson {
+  user_id: string;
+  display_name: string;
+  login_id: string;
+  role: BoardRole;
+}
+
+export interface BoardMembers {
+  people: BoardPerson[];
+  /** True for the owner: can add and remove members. */
+  can_manage: boolean;
+}
+
+export interface BoardInviteResult {
+  status: "added";
+  members: BoardMembers;
+}

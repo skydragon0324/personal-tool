@@ -14,6 +14,10 @@ export const boardKeys = {
     ] as const,
 };
 
+export const memberKeys = {
+  list: (boardId: string) => ["board-members", boardId] as const,
+};
+
 export const categoryKeys = {
   list: (boardId: string) => ["categories", boardId] as const,
 };
@@ -23,7 +27,10 @@ export const columnKeys = {
 };
 
 export const taskKeys = {
+  all: ["task"] as const,
   detail: (taskId: string) => ["task", taskId] as const,
+  // Under the task's key, so refreshing the task also refreshes its history.
+  history: (taskId: string) => ["task", taskId, "history"] as const,
 };
 
 export function tasksByColumnFromView(view: BoardView): TasksByColumn {
@@ -35,6 +42,8 @@ export function tasksByColumnFromView(view: BoardView): TasksByColumn {
 }
 
 export function applyDetailToView(view: BoardView, task: TaskDetail): BoardView {
+  // Sub-tasks are reached through their parent and never shown as board cards.
+  if (task.parent) return view;
   const summary: TaskSummary = {
     id: task.id,
     column_id: task.column_id,
@@ -55,14 +64,15 @@ export function applyDetailToView(view: BoardView, task: TaskDetail): BoardView 
     subtask_total: task.subtasks?.length ?? 0,
     subtask_completed: task.subtasks?.filter((item) => item.is_completed).length ?? 0,
     category: task.category,
-    recurrence: task.recurrence ?? null,
+    assignees: task.assignees,
   };
 
   // Counts will refresh on invalidate; approximate from detail when possible
   const columns = view.columns.map((column) => {
     const without = column.tasks.filter((t) => t.id !== task.id);
     if (column.id === task.column_id) {
-      const next = [...without, summary].sort((a, b) => a.position - b.position);
+      // A new task takes position 0 before the others' shifted positions reload, so it must win ties.
+      const next = [summary, ...without].sort((a, b) => a.position - b.position);
       return { ...column, tasks: next };
     }
     return { ...column, tasks: without };

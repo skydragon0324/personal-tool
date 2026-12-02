@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -19,6 +20,9 @@ class BoardColumnRead(BaseModel):
     is_done: bool
     archived_at: datetime | None = None
     tasks: list[TaskSummaryRead]
+
+
+BoardRole = Literal["owner", "member"]
 
 
 class BoardSummary(BaseModel):
@@ -45,6 +49,7 @@ class BoardView(BaseModel):
     task_limit: int = 500
     summary: BoardSummary
     columns: list[BoardColumnRead]
+    role: BoardRole = "owner"
 
 
 class BoardRead(BaseModel):
@@ -57,12 +62,16 @@ class BoardRead(BaseModel):
     timezone: str
     position: int
     archived_at: datetime | None
+    folder_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime
     total_tasks: int = 0
     completed_tasks: int = 0
     status_count: int = 0
     attachment_count: int = 0
+    role: BoardRole = "owner"
+    owner_name: str | None = None
+    member_count: int = 0
 
 
 class BoardStatusSeed(BaseModel):
@@ -94,6 +103,7 @@ class BoardCreate(BaseModel):
     color: str = DEFAULT_BOARD_COLOR
     icon_name: str | None = DEFAULT_BOARD_ICON
     timezone: str = "UTC"
+    folder_id: uuid.UUID | None = None
     statuses: list[BoardStatusSeed] | None = Field(default=None, max_length=20)
 
     @field_validator("name")
@@ -151,6 +161,7 @@ class BoardUpdate(BaseModel):
     color: str | None = None
     icon_name: str | None = None
     timezone: str | None = None
+    folder_id: uuid.UUID | None = None
 
     @field_validator("name")
     @classmethod

@@ -5,7 +5,6 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
-    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -28,8 +27,7 @@ if TYPE_CHECKING:
     from app.models.category import Category
     from app.models.task_attachment import TaskAttachment
     from app.models.task_link import TaskLink
-    from app.models.task_recurrence import TaskRecurrenceSeries
-    from app.models.task_subtask import TaskSubtask
+    from app.models.user import User
 
 
 class Task(Base):
@@ -48,14 +46,7 @@ class Task(Base):
         Index("ix_tasks_due_priority", "due_date", "priority"),
         Index("ix_tasks_start_due", "start_date", "due_date"),
         Index("ix_tasks_content_text", "content_text"),
-        Index("ix_tasks_series_occurrence_date", "recurrence_series_id", "occurrence_date"),
-        Index(
-            "uq_tasks_series_original_occurrence",
-            "recurrence_series_id",
-            "original_occurrence_date",
-            unique=True,
-            postgresql_where=text("recurrence_series_id IS NOT NULL"),
-        ),
+        Index("ix_tasks_remind_at", "remind_at", postgresql_where=text("remind_at IS NOT NULL")),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -81,18 +72,15 @@ class Task(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default=text("1"))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    recurrence_series_id: Mapped[uuid.UUID | None] = mapped_column(
+    remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    parent_task_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("task_recurrence_series.id", ondelete="SET NULL"),
+        ForeignKey("tasks.id", ondelete="CASCADE"),
         nullable=True,
         index=True,
     )
-    occurrence_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    original_occurrence_date: Mapped[date | None] = mapped_column(Date, nullable=True)
-    occurrence_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    is_detached: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=text("false")
-    )
+    # Order among the parent's sub-tasks (``position`` is the slot in the status column).
+    subtask_position: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -102,8 +90,9 @@ class Task(Base):
 
     column: Mapped[BoardColumn] = relationship("BoardColumn", back_populates="tasks")
     category: Mapped[Category] = relationship("Category", back_populates="tasks")
-    recurrence_series: Mapped[TaskRecurrenceSeries | None] = relationship(
-        "TaskRecurrenceSeries", back_populates="occurrences"
+    # Everyone assigned to the task, via task_assignees.
+    assignees: Mapped[list[User]] = relationship(
+        "User", secondary="task_assignees", lazy="selectin", order_by="User.display_name"
     )
     links: Mapped[list[TaskLink]] = relationship(
         "TaskLink",
@@ -117,9 +106,15 @@ class Task(Base):
         cascade="all, delete-orphan",
         order_by="TaskAttachment.created_at",
     )
-    subtasks: Mapped[list[TaskSubtask]] = relationship(
-        "TaskSubtask",
-        back_populates="task",
+    # Sub-tasks are full tasks that belong to a parent task. They live in a status column like any
+    # task (so they have a status and keep a slot in that column's ordering) but are left out of
+    # every task list; they are reached through their parent. Only one level deep.
+    parent: Mapped[Task | None] = relationship(
+        "Task", remote_side="Task.id", back_populates="subtasks"
+    )
+    subtasks: Mapped[list[Task]] = relationship(
+        "Task",
+        back_populates="parent",
         cascade="all, delete-orphan",
-        order_by="TaskSubtask.position",
+        order_by="Task.subtask_position",
     )

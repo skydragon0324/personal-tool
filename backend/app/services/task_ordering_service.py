@@ -4,10 +4,10 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Task
+from app.models import BoardColumn, Task
 from app.schemas.task import TaskDetailRead, TaskMove
 from app.services.ownership import get_column_for_user, get_task_for_user
 from app.services.task_serializers import to_detail
@@ -40,6 +40,45 @@ def resolve_insert_index(
     if fallback_index is not None:
         return min(max(fallback_index, 0), len(sibling_ids))
     return len(sibling_ids)
+
+
+def renumber_columns(db: Session, column_ids: set[uuid.UUID]) -> None:
+    """Make task positions 0..n-1 again in these columns (after rows left them)."""
+    if not column_ids:
+        return
+    db.flush()
+    ranked = (
+        select(
+            Task.id.label("id"),
+            (func.row_number().over(partition_by=Task.column_id, order_by=(Task.position, Task.id)) - 1).label(
+                "rank"
+            ),
+        )
+        .where(Task.column_id.in_(column_ids))
+        .subquery()
+    )
+    db.execute(
+        update(Task)
+        .where(Task.id == ranked.c.id, Task.position != ranked.c.rank)
+        .values(position=ranked.c.rank)
+        .execution_options(synchronize_session=False)
+    )
+    db.expire_all()
+
+
+def make_room_at_top(db: Session, column_id: uuid.UUID) -> int:
+    """Shift a column's tasks down one place and return the free top position."""
+    # Locking the column keeps two simultaneous creates from both taking position 0.
+    db.execute(
+        select(BoardColumn.id).where(BoardColumn.id == column_id).with_for_update(key_share=True)
+    )
+    db.execute(
+        select(Task.id).where(Task.column_id == column_id).order_by(Task.position).with_for_update()
+    )
+    db.execute(
+        update(Task).where(Task.column_id == column_id).values(position=Task.position + 1)
+    )
+    return 0
 
 
 def move_task(db: Session, user_id: uuid.UUID, task_id: uuid.UUID, payload: TaskMove) -> TaskDetailRead:
@@ -142,11 +181,15 @@ def move_task(db: Session, user_id: uuid.UUID, task_id: uuid.UUID, payload: Task
     task.position = target_position
     task.version += 1
     task.updated_at = datetime.now(UTC)
-    task.completed_at = datetime.now(UTC) if target_column.is_done else None
-    if target_column.is_done:
-        from app.services.recurrence_service import ensure_next_after_completion
+    already_completed = source_column.is_done and task.completed_at is not None
+    if not target_column.is_done:
+        task.completed_at = None
+    elif not already_completed:
+        task.completed_at = datetime.now(UTC)
+    if target_column.is_done and not already_completed:
+        from app.services.notification_service import dismiss_task_notifications
 
-        ensure_next_after_completion(db, task)
+        dismiss_task_notifications(db, task.id)
 
     db.commit()
     return to_detail(_reload(db, user_id, task_id))
