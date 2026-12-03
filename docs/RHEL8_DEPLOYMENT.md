@@ -1,6 +1,6 @@
 # Deploying on RHEL 8
 
-This guide installs the whole application: the React frontend, the FastAPI backend and PostgreSQL. It replaces the old guide for the Next.js frontend.
+This guide installs the whole application: the React frontend, the FastAPI backend and PostgreSQL. It replaces the old guide for the Next.js frontend. For RHEL 9, use [Deploying on RHEL 9](RHEL9_DEPLOYMENT.md).
 
 > **What has been tested**
 >

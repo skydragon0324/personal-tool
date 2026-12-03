@@ -146,6 +146,8 @@ On Windows, use `D:\` with a capital letter in terminal paths. With the old Next
 
 See [Deploying on RHEL 8](RHEL8_DEPLOYMENT.md).
 
+**On RHEL 9 (9.6 or later):** NGINX 1.26, PostgreSQL 16 and **Python 3.11**, as on RHEL 8. **Red Hat ended support for Python 3.11 on RHEL 9 in May 2026.** The backend cannot use RHEL 9's system Python 3.9. Offline packages are in `backend/packages/rhel9-python3.11`. See [Deploying on RHEL 9](RHEL9_DEPLOYMENT.md#2-supported-versions).
+
 ## Before you choose a server size
 
 1. Create realistic test data, including attachments.

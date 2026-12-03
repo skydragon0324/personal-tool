@@ -8,6 +8,7 @@ A workspace for managing tasks on separate boards, such as Personal, Work and Fr
 |---|---|
 | [User manual](USER_MANUAL.md) | How to use the app |
 | [API reference](docs/API_REFERENCE.md) and [OpenAPI schema](docs/openapi.json) | Every API endpoint, sign-in, errors and examples |
+| [Deploying on RHEL 9](docs/RHEL9_DEPLOYMENT.md) | Installing on RHEL 9 with Python 3.11, and moving from RHEL 8 |
 | [Deploying on RHEL 8](docs/RHEL8_DEPLOYMENT.md) | Installing, updating, backing up and rolling back |
 | [System requirements](docs/SYSTEM_REQUIREMENTS.md) | Browsers, development computers and servers |
 | [Migration plan and results](docs/MIGRATION_PLAN.md) | The move from Next.js to Vite, the Node.js decision and the test results |
